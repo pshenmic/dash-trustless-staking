@@ -141,7 +141,8 @@ function useShareProblems (state: PoolState, joins: Join[]): { problems: Map<str
 
 /** Says out loud which layer is missing instead of silently dropping the chain-side check */
 function ChainCheckNote ({ unavailable }: { unavailable: string | null }): ReactNode {
-  if (unavailable == null) return null
+  // The mock sandbox has no chain index to consult, so warning about it there is noise
+  if (unavailable == null || backend.mode !== 'live') return null
   return (
     <Notice tone='warning' title='Owner keys already used on chain are not checked'>
       Waiting on {unavailable}. Until it resolves, a share owner key that already belongs to a running
@@ -249,16 +250,20 @@ function LockSelector ({ state }: { state: PoolState }): ReactNode {
     : null
   // Generation 1's lock has no entries field, so the packed copies are only written where the schema has it
   const entries = lockSupportsEntries(ref) ? chosen.map(lockEntryOf) : null
+  // Every per-share rule blocks the lock, not only the set-wide ones: a share that cannot reach the chain
+  // must not be publishable into a lock, or the pool is stuck at Signing forever.
+  const chosenWarnings = chosen.flatMap(join => shareWarnings.get(join.id) ?? [])
   const problems = chosen.length > 0
-    ? [
+    ? [...new Set([
         ...selectionProblems(state.pool, chosen),
+        ...chosenWarnings,
         ...(onchain.data?.ok === true ? onchainOwnerProblems(chosen, onchain.data.owners) : []),
         ...lockedConflicts.map(c => `${c.address} is already a share owner in ${c.poolName}, which has locked its shares`),
         // The mock backend's share addresses are placeholders, so only real data can be packed
         ...(entries != null && backend.mode === 'live' ? packingProblems(entries, network) : []),
         ...(funding.data ?? []),
         ...(feeInputProblem != null ? [feeInputProblem] : [])
-      ]
+      ])]
     : []
   const ready = chosen.length > 0 && problems.length === 0 && funding.data != null && !funding.isFetching
 
