@@ -135,6 +135,12 @@ export function DissolveDialog ({ state, member, open, onOpenChange }: Props): R
               <CopyButton text={command} aria-label='Copy command' />
             </div>
             <CodeBlock className='max-h-20'>{command}</CodeBlock>
+            <div className='mt-1.5 text-small text-muted'>
+              Arguments in order: proTxHash, your share index, the fee <span className='font-semibold'>in duffs</span>, then
+              {' '}<span className='font-semibold'>false</span> so Core returns the signed hex instead of broadcasting it.
+              {' '}Every position matters — dropping the fee puts <span className='font-semibold'>false</span> where Core expects
+              a number and it answers <span className='font-mono'>Position 3 (fee)</span>.
+            </div>
             <div className='mt-1.5 text-small text-muted'>Your wallet builds the transaction from on-chain data and signs it with your share owner key for masternode {shortId(proTxHash, 8)}.</div>
           </div>
         )}

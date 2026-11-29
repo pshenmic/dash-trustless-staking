@@ -158,6 +158,8 @@ export function validatePoolTerms (terms: PoolTermsInput, network: 'testnet' | '
   } else if (entryFee > 0 && !isAddressShape(terms.entryFeeAddress ?? '', network, true, strict)) {
     errors.entryFeeAddress = `Enter the ${network} P2PKH address that receives it`
   }
+  // A pool that charges nothing owns no payout address, whatever is left in the field
+  if (entryFee <= 0) delete errors.entryFeeAddress
   return errors
 }
 
@@ -411,4 +413,61 @@ export function previewUnilateralDissolve (
     refunds,
     actorReceives: amounts[actorIndex] - penalty - fee
   }
+}
+
+/**
+ * The lock's rules, charged to the shares that break them. `selectionProblems` answers "can this set
+ * lock?", which is what gates the button; this answers "which member is wrong, and why", so the roster
+ * can point at the culprit. `onchainOwners` is the live owner-address → proTxHash map, empty when unknown.
+ */
+export function shareProblems (
+  pool: Pool,
+  joins: Join[],
+  network?: 'testnet' | 'mainnet',
+  onchainOwners: ReadonlyMap<string, string> = new Map()
+): Map<string, string[]> {
+  const found = new Map<string, Set<string>>()
+  const add = (id: string, message: string): void => {
+    const set = found.get(id) ?? new Set<string>()
+    set.add(message)
+    found.set(id, set)
+  }
+
+  const owners = new Map<string, string[]>()
+  const refunds = new Map<string, string[]>()
+  const identities = new Map<string, string[]>()
+  const outpoints = new Map<string, string[]>()
+  const collect = (index: Map<string, string[]>, key: string, id: string): void => {
+    index.set(key, [...(index.get(key) ?? []), id])
+  }
+
+  for (const join of joins) {
+    for (const problem of joinProblems(join, pool, network)) add(join.id, problem)
+    if (join.ownerAddress === pool.votingAddress) add(join.id, 'Owner address is the pool voting address')
+    if (onchainOwners.has(join.ownerAddress)) add(join.id, 'Owner address already belongs to a registered masternode')
+    collect(owners, join.ownerAddress, join.id)
+    collect(refunds, join.refundAddress, join.id)
+    collect(identities, join.ownerId, join.id)
+    for (const outpoint of join.inputs) collect(outpoints, `${outpoint.txid}:${outpoint.vout}`, join.id)
+  }
+
+  // A duplicate is the whole transaction's problem, so every share involved is named
+  const chargeDuplicates = (index: Map<string, string[]>, message: string): void => {
+    for (const ids of index.values()) if (ids.length > 1) for (const id of ids) add(id, message)
+  }
+  chargeDuplicates(owners, 'Owner address is shared with another member')
+  chargeDuplicates(refunds, 'Refund address is shared with another member')
+  chargeDuplicates(identities, 'This identity has another share in the pool')
+  chargeDuplicates(outpoints, 'A UTXO is committed by another member too')
+
+  // Core rejects a payee that names any share's owner key; charge it to the share that pays it
+  for (const join of joins) {
+    for (const payee of [join.refundAddress, join.rewardAddress ?? '']) {
+      if (payee !== '' && payee !== join.ownerAddress && owners.has(payee)) {
+        add(join.id, "Refund or reward pays another member's owner key")
+      }
+    }
+  }
+
+  return new Map([...found].map(([id, messages]) => [id, [...messages]]))
 }

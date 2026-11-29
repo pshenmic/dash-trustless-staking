@@ -103,7 +103,7 @@ export function GuidePage (): ReactNode {
           <div className='flex flex-col gap-3'>
             <div><div className='mb-1 text-small font-bold'>Consent</div><CodeBlock>protx shared_sign &lt;transaction hex&gt;</CodeBlock></div>
             <div><div className='mb-1 text-small font-bold'>Funding</div><CodeBlock>signrawtransactionwithwallet &lt;transaction hex&gt;</CodeBlock></div>
-            <div><div className='mb-1 text-small font-bold'>Dissolve</div><CodeBlock>protx shared_dissolve &lt;proTxHash&gt; &lt;your share index&gt; &lt;fee in duffs&gt; false</CodeBlock></div>
+            <div><div className='mb-1 text-small font-bold'>Dissolve</div><CodeBlock>protx shared_dissolve &lt;proTxHash&gt; &lt;your share index&gt; 100000 false</CodeBlock></div>
           </div>
           <p>Use a new address from your wallet as the share owner address, and keep the wallet backed up: that key is how you leave the pool on your own.</p>
         </Section>

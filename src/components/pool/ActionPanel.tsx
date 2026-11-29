@@ -3,10 +3,12 @@ import { Button } from '../Button'
 import { useEffect, useState, type ReactNode } from 'react'
 import { backend } from '../../data'
 import type { PoolState } from '../../data/queries'
-import { useWrite } from '../../hooks/data'
+import { useOnchainShareOwners, useWrite } from '../../hooks/data'
 import { useGeneration } from '../../generations'
 import { COLLATERAL } from '../../lib/consensus'
 import { formatDash } from '../../lib/format'
+import { useNetwork } from '../../lib/network'
+import { shareProblems } from '../../lib/rules'
 import { poolErrorCause } from '../../lib/status'
 import { useWallet } from '../../wallet/WalletContext'
 import { Dash, FillBar } from '../bits'
@@ -79,6 +81,14 @@ function NewActions ({ state, onShowMembers }: { state: PoolState, onShowMembers
   const canWrite = ref.canWrite
   const [joinOpen, setJoinOpen] = useState(false)
   const total = state.joins.reduce((s, j) => s + j.amount, 0)
+  // The member's own share is held to the same rules as the roster, so a bad address here is not a surprise
+  const { network } = useNetwork()
+  const onchain = useOnchainShareOwners()
+  // Mock shares carry placeholder addresses, so the script rules only run against live documents
+  const scriptNetwork = backend.mode === 'live' ? network : undefined
+  const myProblems = role.myJoin == null
+    ? []
+    : shareProblems(state.pool, state.joins, scriptNetwork, onchain.data?.ok === true ? onchain.data.owners : new Map()).get(role.myJoin.id) ?? []
 
   return (
     <>
@@ -108,13 +118,29 @@ function NewActions ({ state, onShowMembers }: { state: PoolState, onShowMembers
 
       {role.myJoin != null && (
         <>
-          <Notice tone='success' title={`Your share: ${formatDash(role.myJoin.amount)}`}>
-            {role.isCreator
-              ? 'Keep your UTXOs unspent until the pool registers.'
-              : 'Waiting for the creator to lock the pool. Keep your UTXOs unspent until then.'}
-          </Notice>
+          {myProblems.length > 0
+            ? (
+              <Notice tone='error' title={<span className='text-red-ink'>Your share: {formatDash(role.myJoin.amount)}</span>}>
+                <span className='block font-semibold'>Your share data is not okay:</span>
+                <ul className='mt-1 flex flex-col gap-0.5'>
+                  {myProblems.map(problem => <li key={problem}>· {problem}</li>)}
+                </ul>
+                <span className='mt-1.5 block'>
+                  {state.lock == null && canWrite
+                    ? 'Fix it with Update my share — the new share replaces this one.'
+                    : 'The pool is locked, so this share can no longer be replaced.'}
+                </span>
+              </Notice>
+              )
+            : (
+              <Notice tone='success' title={`Your share: ${formatDash(role.myJoin.amount)}`}>
+                {role.isCreator
+                  ? 'Keep your UTXOs unspent until the pool registers.'
+                  : 'Waiting for the creator to lock the pool. Keep your UTXOs unspent until then.'}
+              </Notice>
+              )}
           {canWrite && state.lock == null && (
-            <Button size='md' onClick={() => setJoinOpen(true)}>Increase my share</Button>
+            <Button size='md' onClick={() => setJoinOpen(true)}>Update my share</Button>
           )}
         </>
       )}

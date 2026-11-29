@@ -36,7 +36,10 @@ export function useOnchainShareOwners (): UseQueryResult<OnchainOwnersResult> {
     queryFn: fetchOnchainShareOwners,
     staleTime: 5 * 60_000,
     // The provider is optional: a failure is the answer "unknown", not something to retry
-    retry: false
+    retry: false,
+    // The masternode list warms in the background. "Still loading" is not an answer, so keep asking
+    // instead of letting the check sit switched off for the whole stale window.
+    refetchInterval: query => query.state.data?.ok === false && query.state.data.reason === 'loading' ? 2_000 : false
   })
 }
 

@@ -1,18 +1,18 @@
 import { CopyButton, Dialog, Input } from 'dash-ui-kit/react'
 import { Button } from '../Button'
 import { useQuery } from '@tanstack/react-query'
-import { useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { backend } from '../../data'
 import { lockSupportsEntries } from '../../contracts'
 import { fetchInputValues, type PoolState } from '../../data/queries'
 import { useGeneration } from '../../generations'
-import { useOnchainShareOwners, usePoolSummaries, useWrite } from '../../hooks/data'
+import { useOnchainShareOwners, usePoolSummaries, useUsername, useWrite } from '../../hooks/data'
 import { COLLATERAL, MAX_SHARES } from '../../lib/consensus'
 import { formatDash, relativeTime } from '../../lib/format'
 import { lockEntryOf, packingProblems } from '../../lib/lockEntries'
 import { useNetwork } from '../../lib/network'
-import { onchainOwnerProblems, rewardSharePercent, selectionProblems, shareOwnerConflicts } from '../../lib/rules'
+import { onchainOwnerProblems, rewardSharePercent, selectionProblems, shareOwnerConflicts, shareProblems } from '../../lib/rules'
 import { useSettings } from '../../lib/settings'
 import type { Join, Outpoint, Prevout } from '../../lib/types'
 import { useWallet } from '../../wallet/WalletContext'
@@ -35,13 +35,18 @@ export function MembersTab ({ state }: { state: PoolState }): ReactNode {
 function JoinList ({ state }: { state: PoolState }): ReactNode {
   const { activeIdentity } = useWallet()
   const [open, setOpen] = useState<string | null>(null)
+  const { problems, unavailable } = useShareProblems(state, state.joins)
   if (state.joins.length === 0) return <EmptyState title='No shares yet'>Be the first to take a share in this pool.</EmptyState>
   return (
+    <div className='flex flex-col gap-4'>
+    <ChainCheckNote unavailable={unavailable} />
     <ul className='divide-y divide-line/70'>
-      {state.joins.map(join => (
-        <li key={join.id} className='py-3'>
+      {state.joins.map(join => {
+        const bad = problems.get(join.id) ?? []
+        return (
+        <li key={join.id} className={cn('py-3', bad.length > 0 && 'bg-red-soft/40 px-3')}>
           <div className='flex flex-wrap items-center justify-between gap-3'>
-            <IdentityChip id={join.ownerId} suffix={join.ownerId === activeIdentity ? <YouTag /> : null} />
+            <MemberIdentity id={join.ownerId} active={join.ownerId === activeIdentity} />
             <div className='flex items-center gap-3'>
               <div className='text-right'>
                 <div className='font-bold'><Dash duffs={join.amount} /></div>
@@ -52,10 +57,13 @@ function JoinList ({ state }: { state: PoolState }): ReactNode {
               </Button>
             </div>
           </div>
+          <ProblemLines problems={bad} />
           {open === join.id && <div className='mt-4'><ShareDetails join={join} prevouts={state.prevouts} /></div>}
         </li>
-      ))}
+        )
+      })}
     </ul>
+    </div>
   )
 }
 
@@ -71,6 +79,9 @@ function ShareDetails ({ join, prevouts }: { join: Join, prevouts: Map<string, P
   return (
     <div className='rounded-2xl bg-surface-2/60 p-4'>
       <KeyValueList>
+        <KeyValue label='Identity' hint='The 32-byte identity behind the name; the share and its vote belong to it'>
+          <AddressLine value={join.ownerId} />
+        </KeyValue>
         <KeyValue label='Owner address' hint='The key that signs this share’s consent; unique across the network'>
           <AddressLine value={join.ownerAddress} />
         </KeyValue>
@@ -108,11 +119,69 @@ function ShareDetails ({ join, prevouts }: { join: Join, prevouts: Map<string, P
   )
 }
 
+/** The lock's rules charged back to the shares that break them; the chain part needs the live index */
+function useShareProblems (state: PoolState, joins: Join[]): { problems: Map<string, string[]>, unavailable: string | null } {
+  const { network } = useNetwork()
+  const onchain = useOnchainShareOwners()
+  // The mock backend seeds placeholder addresses that cannot decode, so script rules only run on live data
+  const scriptNetwork = backend.mode === 'live' ? network : undefined
+  const problems = useMemo(
+    () => shareProblems(state.pool, joins, scriptNetwork, onchain.data?.ok === true ? onchain.data.owners : new Map()),
+    [state.pool, joins, scriptNetwork, onchain.data]
+  )
+  const unavailable = onchain.data == null || onchain.data.ok
+    ? null
+    : onchain.data.reason === 'loading'
+      ? 'the masternode list is still syncing'
+      : onchain.data.reason === 'list'
+        ? 'the masternode list has not synced'
+        : 'the masternode index did not answer'
+  return { problems, unavailable }
+}
+
+/** Says out loud which layer is missing instead of silently dropping the chain-side check */
+function ChainCheckNote ({ unavailable }: { unavailable: string | null }): ReactNode {
+  if (unavailable == null) return null
+  return (
+    <Notice tone='warning' title='Owner keys already used on chain are not checked'>
+      Waiting on {unavailable}. Until it resolves, a share owner key that already belongs to a running
+      masternode cannot be detected here.
+    </Notice>
+  )
+}
+
+/** The reasons a single share cannot reach the chain, printed under it in red */
+function ProblemLines ({ problems }: { problems: string[] }): ReactNode {
+  if (problems.length === 0) return null
+  return (
+    <ul className='mt-1.5 flex flex-col gap-0.5 text-tag text-red-ink'>
+      {problems.map(problem => <li key={problem}>· {problem}</li>)}
+    </ul>
+  )
+}
+
 function AddressLine ({ value }: { value: string }): ReactNode {
   return (
     <span className='flex items-center gap-1.5'>
       <span className='font-mono text-small break-all'>{value}</span>
       <CopyButton text={value} aria-label='Copy address' />
+    </span>
+  )
+}
+
+/**
+ * The member's identity as one value: their DPNS name when they have one, the full 32-byte id otherwise.
+ * The id stays reachable in the share's details, because a name is a label and the id is what the share
+ * and its vote actually belong to.
+ */
+function MemberIdentity ({ id, active }: { id: string, active: boolean }): ReactNode {
+  const username = useUsername(id)
+  const label = username ?? id
+  return (
+    <span className='flex min-w-0 flex-wrap items-center gap-1.5'>
+      <span className={username == null ? 'font-mono text-small break-all' : 'text-small font-bold'} title={id}>{label}</span>
+      <CopyButton text={label} aria-label={username == null ? 'Copy identity id' : 'Copy username'} />
+      {active && <YouTag />}
     </span>
   )
 }
@@ -148,6 +217,7 @@ function LockSelector ({ state }: { state: PoolState }): ReactNode {
   const openConflicts = conflicts.filter(c => !c.locked)
   // Optional index: while it is loading or unreachable `data` is null and the check is skipped
   const onchain = useOnchainShareOwners()
+  const { problems: shareWarnings, unavailable: chainUnavailable } = useShareProblems(state, state.joins)
   const total = chosen.reduce((s, j) => s + j.amount, 0)
   const feeOutpoints = feeUtxos.map(parseOutpoint)
   const feeInputs = feeOutpoints.filter((o): o is Outpoint => o != null)
@@ -233,15 +303,18 @@ function LockSelector ({ state }: { state: PoolState }): ReactNode {
         <p className='mt-3 text-small text-muted'>The order you pick members in becomes the share order. It doesn’t change anyone’s rewards.</p>
       </div>
 
+      <ChainCheckNote unavailable={chainUnavailable} />
+
       <ul className='flex flex-col gap-2'>
         {state.joins.map(join => {
           const index = selected.indexOf(join.id)
           const banned = settings.banList.includes(join.ownerId)
+          const bad = shareWarnings.get(join.id) ?? []
           return (
             <li key={join.id}>
               <label className={cn(
                 'flex cursor-pointer items-center gap-3 rounded-2xl border px-4 py-3 transition-colors',
-                index >= 0 ? 'border-brand bg-brand-soft' : 'border-line/70 hover:border-brand/50',
+                bad.length > 0 ? 'border-red-ink/50 bg-red-soft/30' : index >= 0 ? 'border-brand bg-brand-soft' : 'border-line/70 hover:border-brand/50',
                 banned && index < 0 && 'opacity-60'
               )}
               >
@@ -260,6 +333,7 @@ function LockSelector ({ state }: { state: PoolState }): ReactNode {
                   </button>
                 </div>
               </label>
+              <ProblemLines problems={bad} />
             </li>
           )
         })}
@@ -347,18 +421,22 @@ function LockedMembers ({ state }: { state: PoolState }): ReactNode {
   const others = state.joins.filter(j => !selectedIds.has(j.id))
   const showSigning = state.status === 'SIGNING'
   const toggle = (id: string): void => setOpen(open === id ? null : id)
+  const { problems, unavailable } = useShareProblems(state, [...state.members.map(m => m.join), ...others])
 
   return (
     <div className='flex flex-col gap-6'>
+      <ChainCheckNote unavailable={unavailable} />
       <div>
         <h3 className='mb-2 text-small font-bold text-muted'>Selected members, in share order</h3>
         <ul className='divide-y divide-line/70'>
-          {state.members.map(m => (
-            <li key={m.join.id} className='py-3'>
+          {state.members.map(m => {
+            const bad = problems.get(m.join.id) ?? []
+            return (
+            <li key={m.join.id} className={cn('py-3', bad.length > 0 && 'bg-red-soft/40 px-3')}>
               <div className='flex flex-wrap items-center justify-between gap-3'>
                 <span className='flex min-w-0 items-center gap-3'>
                   <span className='w-5 text-small text-muted'>{m.shareIndex + 1}</span>
-                  <IdentityChip id={m.join.ownerId} suffix={m.join.ownerId === activeIdentity ? <YouTag /> : null} />
+                  <MemberIdentity id={m.join.ownerId} active={m.join.ownerId === activeIdentity} />
                 </span>
                 <span className='flex items-center gap-4'>
                   {showSigning && (
@@ -374,27 +452,33 @@ function LockedMembers ({ state }: { state: PoolState }): ReactNode {
                   <Button size='sm' onClick={() => toggle(m.join.id)}>{open === m.join.id ? 'Hide' : 'Details'}</Button>
                 </span>
               </div>
+              <ProblemLines problems={bad} />
               {open === m.join.id && <div className='mt-4'><ShareDetails join={m.join} prevouts={state.prevouts} /></div>}
             </li>
-          ))}
+            )
+          })}
         </ul>
       </div>
       {others.length > 0 && (
         <div>
           <h3 className='mb-2 text-small font-bold text-muted'>Not selected</h3>
           <ul className='divide-y divide-line/70 opacity-70'>
-            {others.map(join => (
-              <li key={join.id} className='py-2.5'>
+            {others.map(join => {
+              const bad = problems.get(join.id) ?? []
+              return (
+              <li key={join.id} className={cn('py-2.5', bad.length > 0 && 'bg-red-soft/40 px-3')}>
                 <div className='flex items-center justify-between gap-3'>
-                  <IdentityChip id={join.ownerId} size='sm' suffix={join.ownerId === activeIdentity ? <YouTag /> : null} />
+                  <MemberIdentity id={join.ownerId} active={join.ownerId === activeIdentity} />
                   <span className='flex items-center gap-3'>
                     <Dash duffs={join.amount} className='text-small font-semibold' />
                     <Button size='sm' onClick={() => toggle(join.id)}>{open === join.id ? 'Hide' : 'Details'}</Button>
                   </span>
                 </div>
+                <ProblemLines problems={bad} />
                 {open === join.id && <div className='mt-4'><ShareDetails join={join} prevouts={state.prevouts} /></div>}
               </li>
-            ))}
+              )
+            })}
           </ul>
         </div>
       )}

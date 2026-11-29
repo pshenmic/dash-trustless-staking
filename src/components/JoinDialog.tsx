@@ -131,7 +131,7 @@ export function JoinDialog ({ pool, open, onOpenChange, initial = null }: Props)
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title={initial == null ? `Take a share in ${pool.name}` : `Increase your share in ${pool.name}`}
+      title={initial == null ? `Take a share in ${pool.name}` : `Update your share in ${pool.name}`}
       maxWidth='xl'
       horizontalMargin={12}
       className='max-h-[92dvh] overflow-y-auto !rounded-3xl dark:!border-line dark:!bg-surface'

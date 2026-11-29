@@ -3,7 +3,7 @@ import { encodeAddress } from './address'
 import { DUFFS_PER_DASH } from './consensus'
 import {
   entryFeeProblems, joinProblems, payoutScriptProblems, selectionProblems, onchainOwnerProblems,
-  poolTermProblems, shareOwnerConflicts, validatePoolTerms
+  poolTermProblems, shareOwnerConflicts, shareProblems, validatePoolTerms
 } from './rules'
 import type { Join, Pool } from './types'
 
@@ -206,5 +206,47 @@ describe('joinProblems — script rules apply to live documents only', () => {
 
   test('without a network the placeholder addresses of the mock backend still pass', () => {
     expect(joinProblems(paidVoting, scriptPool)).not.toContain('The reward address pays the voting key')
+  })
+})
+
+describe('shareProblems', () => {
+  const base: Pool = {
+    id: 'pool1', ownerId: 'owner', createdAt: 1, operatorPubKey: 'ab'.repeat(48),
+    votingAddress: 'yVoting0000000000000000000000000000', operatorReward: 500,
+    earlyPeriodBlocks: 0, earlyPenalty: 0, fee: 20_000, feePayer: 'members'
+  } as Pool
+  const share = (id: string, over: Partial<Join> = {}): Join => ({
+    id, ownerId: `identity-${id}`, createdAt: 1, poolId: 'pool1', amount: 500 * DUFFS_PER_DASH,
+    ownerAddress: `yOwner${id}`, refundAddress: `yRefund${id}`, rewardAddress: null,
+    changeAddress: `yChange${id}`, inputs: [{ txid: `${id}`.padEnd(64, '0'), vout: 0 }],
+    ...over
+  } as Join)
+
+  test('a clean roster has nothing to report', () => {
+    expect([...shareProblems(base, [share('1'), share('2')])]).toEqual([])
+  })
+
+  test('a duplicated owner address is charged to every share involved', () => {
+    const problems = shareProblems(base, [share('1', { ownerAddress: 'ySame' }), share('2', { ownerAddress: 'ySame' }), share('3')])
+    expect(problems.get('1')).toContain('Owner address is shared with another member')
+    expect(problems.get('2')).toContain('Owner address is shared with another member')
+    expect(problems.has('3')).toBe(false)
+  })
+
+  test('a live masternode owner address is reported on that share', () => {
+    const owners = new Map([['yOwner1', 'protx']])
+    const problems = shareProblems(base, [share('1'), share('2')], undefined, owners)
+    expect(problems.get('1')).toContain('Owner address already belongs to a registered masternode')
+    expect(problems.has('2')).toBe(false)
+  })
+
+  test('the same identity twice and the same UTXO twice are both named', () => {
+    const problems = shareProblems(base, [
+      share('1', { ownerId: 'same', inputs: [{ txid: 'a'.repeat(64), vout: 0 }] }),
+      share('2', { ownerId: 'same', inputs: [{ txid: 'a'.repeat(64), vout: 0 }] })
+    ])
+    expect(problems.get('1')).toContain('This identity has another share in the pool')
+    expect(problems.get('2')).toContain('This identity has another share in the pool')
+    expect(problems.get('1')).toContain('A UTXO is committed by another member too')
   })
 })
