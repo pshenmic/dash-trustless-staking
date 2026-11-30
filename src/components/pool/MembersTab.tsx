@@ -1,8 +1,8 @@
 import { CopyButton, Dialog, Input } from 'dash-ui-kit/react'
 import { Button } from '../Button'
 import { useQuery } from '@tanstack/react-query'
-import { useMemo, useState, type ReactNode } from 'react'
-import { Link } from 'react-router'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Link, useSearchParams } from 'react-router'
 import { backend } from '../../data'
 import { lockSupportsEntries } from '../../contracts'
 import { fetchInputValues, type PoolState } from '../../data/queries'
@@ -12,6 +12,7 @@ import { COLLATERAL, MAX_SHARES } from '../../lib/consensus'
 import { formatDash, relativeTime } from '../../lib/format'
 import { lockEntryOf, packingProblems } from '../../lib/lockEntries'
 import { useNetwork } from '../../lib/network'
+import { canRelock } from '../../lib/relock'
 import { onchainOwnerProblems, rewardSharePercent, selectionProblems, shareOwnerConflicts, shareProblems } from '../../lib/rules'
 import { useSettings } from '../../lib/settings'
 import type { Join, Outpoint, Prevout } from '../../lib/types'
@@ -25,26 +26,43 @@ import { poolRole } from './role'
 export function MembersTab ({ state }: { state: PoolState }): ReactNode {
   const { activeIdentity } = useWallet()
   const role = poolRole(state, activeIdentity)
-  const [relocking, setRelocking] = useState(false)
+  const [params, setParams] = useSearchParams()
+  // The broadcast step links here with ?relock=1 when a registration fails, so the creator lands on
+  // the selection instead of having to find the button themselves
+  const [relocking, setRelocking] = useState(params.get('relock') === '1')
+
+  const stopRelocking = (): void => {
+    setRelocking(false)
+    if (params.get('relock') === '1') {
+      const next = new URLSearchParams(params)
+      next.delete('relock')
+      setParams(next, { replace: true })
+    }
+  }
+
+  useEffect(() => {
+    if (params.get('relock') === '1') setRelocking(true)
+  }, [params])
 
   if (state.lock == null) {
     return role.isCreator ? <LockSelector state={state} /> : <JoinList state={state} />
   }
-  if (relocking) return <LockSelector state={state} relock onCancel={() => setRelocking(false)} />
-  return <LockedMembers state={state} onRelock={canRelock(state, role.isCreator) ? () => setRelocking(true) : undefined} />
+  if (relocking) return <LockSelector state={state} relock onCancel={stopRelocking} onPublished={stopRelocking} />
+  return <LockedMembers state={state} onRelock={poolCanRelock(state, role.isCreator) ? () => setRelocking(true) : undefined} />
 }
 
 /**
  * A re-lock is a second lock document, so it needs the deployed `lock_v2` type — the write method only
- * exists on such a contract — together with an unmined pool and the creator, who is the one the lock
- * index names.
+ * exists on such a contract — together with an unmined pool and the creator.
  */
-function canRelock (state: PoolState, isCreator: boolean): boolean {
-  if (!isCreator || state.lock == null) return false
-  if (backend.platform.createRelock == null) return false
-  // Chain truth outranks everything: once the registration is in a block a new lock changes nothing
-  if (state.regTx != null && state.regTx.height != null) return false
-  return state.status !== 'DISSOLVING' && state.status !== 'DISSOLVED'
+function poolCanRelock (state: PoolState, isCreator: boolean): boolean {
+  return canRelock({
+    supported: backend.platform.createRelock != null,
+    isCreator,
+    hasLock: state.lock != null,
+    registeredHeight: state.regTx?.height ?? null,
+    status: state.status
+  })
 }
 
 function JoinList ({ state }: { state: PoolState }): ReactNode {
@@ -203,7 +221,7 @@ function MemberIdentity ({ id, active }: { id: string, active: boolean }): React
 }
 
 /** Creator view before the lock: pick joins that add up to exactly 1000 DASH, in share order */
-function LockSelector ({ state, relock = false, onCancel }: { state: PoolState, relock?: boolean, onCancel?: () => void }): ReactNode {
+function LockSelector ({ state, relock = false, onCancel, onPublished }: { state: PoolState, relock?: boolean, onCancel?: () => void, onPublished?: () => void }): ReactNode {
   const { activeIdentity } = useWallet()
   const { settings, toggleBan } = useSettings()
   const { ref } = useGeneration()
@@ -308,6 +326,8 @@ function LockSelector ({ state, relock = false, onCancel }: { state: PoolState, 
       onSuccess: () => {
         setConfirming(false)
         notify(relock ? 'Pool re-locked. Every member signs again.' : 'Pool locked. Members can sign now.')
+        // Leave the re-lock view once the new lock is on chain, so the roster shows the fresh round
+        if (relock) onPublished?.()
       },
       onError: e => notify(errorMessage(e), 'error')
     })

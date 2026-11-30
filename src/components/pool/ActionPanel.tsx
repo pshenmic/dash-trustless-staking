@@ -1,6 +1,7 @@
 import { ProgressStepBar } from 'dash-ui-kit/react'
 import { Button } from '../Button'
 import { useEffect, useState, type ReactNode } from 'react'
+import { useNavigate } from 'react-router'
 import { backend } from '../../data'
 import type { PoolState } from '../../data/queries'
 import { useOnchainShareOwners, useWrite } from '../../hooks/data'
@@ -8,6 +9,7 @@ import { useGeneration } from '../../generations'
 import { COLLATERAL } from '../../lib/consensus'
 import { formatDash } from '../../lib/format'
 import { useNetwork } from '../../lib/network'
+import { canRelock } from '../../lib/relock'
 import { shareProblems } from '../../lib/rules'
 import { poolErrorCause } from '../../lib/status'
 import { useWallet } from '../../wallet/WalletContext'
@@ -155,12 +157,25 @@ function SigningActions ({ state }: { state: PoolState }): ReactNode {
   const { notify } = useToast()
   const role = poolRole(state, activeIdentity)
   const [feePrefill, setFeePrefill] = useState<string | null>(null)
+  // A failed broadcast usually means a committed coin moved — keep the reason on screen with the fix
+  const [broadcastError, setBroadcastError] = useState<string | null>(null)
+  const navigate = useNavigate()
+  const relockSupported = backend.platform.createRelock != null
+  const relockable = canRelock({
+    supported: relockSupported,
+    isCreator: role.isCreator,
+    hasLock: state.lock != null,
+    registeredHeight: state.regTx?.height ?? null,
+    status: state.status
+  })
   const n = state.members.length
   const stepIndex = { consent: 1, funding: 2, broadcast: 3, confirming: 4 }[state.stage ?? 'consent']
   // Consents and funding signatures only mean something against a real v24 registration transaction
   const canSign = backend.features.registration
 
   useEffect(() => { setFeePrefill(null) }, [state.pool.id])
+  // A re-lock starts a new round, so an old rejection no longer describes this pool
+  useEffect(() => { setBroadcastError(null) }, [state.lock?.id])
 
   const broadcast = useWrite(async () => {
     if (state.finalTx == null) throw new Error('The transaction is not complete')
@@ -168,9 +183,14 @@ function SigningActions ({ state }: { state: PoolState }): ReactNode {
   })
 
   const runBroadcast = (): void => {
+    setBroadcastError(null)
     broadcast.mutate(undefined, {
       onSuccess: () => notify('Registration broadcast. Waiting for a block.'),
-      onError: e => notify(`Broadcast failed: ${errorMessage(e)}`, 'error')
+      onError: e => {
+        const message = errorMessage(e)
+        setBroadcastError(message)
+        notify(`Broadcast failed: ${message}`, 'error')
+      }
     })
   }
 
@@ -269,6 +289,24 @@ function SigningActions ({ state }: { state: PoolState }): ReactNode {
 
       {state.stage === 'confirming' && (
         <Notice tone='info' title='Broadcast'>The registration is in the mempool. It becomes a masternode in the next block.</Notice>
+      )}
+
+      {broadcastError != null && (
+        <Notice tone='error' title='Broadcast failed'>
+          {broadcastError}
+          {relockable
+            ? (
+              <>
+                {' '}A rejected registration usually means a member moved the coins they committed. You can publish a
+                new lock with fresh shares — every member signs consent and funding again.
+                {' '}
+                <Button size='sm' onClick={() => navigate('?tab=members&relock=1')}>Remake the lock</Button>
+              </>
+              )
+            : relockSupported && state.lock != null && (state.regTx?.height ?? null) == null
+              ? ' Only the pool creator can publish a new lock.'
+              : null}
+        </Notice>
       )}
     </>
   )
