@@ -53,14 +53,15 @@ export const GENERATIONS: ContractRef[] = [
     // Deployed 2026-11-24 with lock.entries; it supersedes 9ZAM86ny…, whose documents stay on chain
     contractId: 'BqjLq9CLn9MhbPdXmecXiBddHY4fugW9sXhfrNAGtbbr',
     schema: schemaV2 as Record<string, unknown>,
-    deployedVersion: 2,
+    deployedVersion: 3,
     // One member may publish a newer join; the contract no longer enforces uniqueness
     canWrite: true,
     // The deployed contract carries poolMeta.archived from the start
     archivedPool: true,
     // Version 2 (2026-11-28) adds pool.entryFee / pool.entryFeeAddress
     entryFee: true,
-    relock: false
+    // Version 3 (2026-12-01) adds lock_v2, so a locked pool can be re-locked before it registers
+    relock: true
   }
 ]
 
