@@ -1,7 +1,6 @@
 import { ProgressStepBar } from 'dash-ui-kit/react'
 import { Button } from '../Button'
 import { useEffect, useState, type ReactNode } from 'react'
-import { useNavigate } from 'react-router'
 import { backend } from '../../data'
 import type { PoolState } from '../../data/queries'
 import { useOnchainShareOwners, useWrite } from '../../hooks/data'
@@ -22,7 +21,7 @@ import { OperatorKeyNotice } from './OperatorKeyNotice'
 import { poolRole } from './role'
 
 /** What the current user can do right now, by pool status and role */
-export function ActionPanel ({ state, onShowMembers }: { state: PoolState, onShowMembers: () => void }): ReactNode {
+export function ActionPanel ({ state, onShowMembers, onRelock }: { state: PoolState, onShowMembers: () => void, onRelock: () => void }): ReactNode {
   const { activeIdentity } = useWallet()
   const role = poolRole(state, activeIdentity)
 
@@ -30,7 +29,7 @@ export function ActionPanel ({ state, onShowMembers }: { state: PoolState, onSho
     <Card className='flex flex-col gap-5'>
       {(state.status === 'NEW' || state.status === 'SIGNING') && <OperatorKeyNotice usage={state.operatorKey} />}
       {state.status === 'NEW' && <NewActions state={state} onShowMembers={onShowMembers} />}
-      {state.status === 'SIGNING' && <SigningActions state={state} />}
+      {state.status === 'SIGNING' && <SigningActions state={state} onRelock={onRelock} />}
       {(state.status === 'FORMED' || state.status === 'ERROR' || state.status === 'REGISTERED' || state.status === 'DISSOLVING') && <RunningActions state={state} />}
       {state.status === 'DISSOLVED' && (
         <div>
@@ -152,14 +151,13 @@ function NewActions ({ state, onShowMembers }: { state: PoolState, onShowMembers
   )
 }
 
-function SigningActions ({ state }: { state: PoolState }): ReactNode {
+function SigningActions ({ state, onRelock }: { state: PoolState, onRelock: () => void }): ReactNode {
   const { activeIdentity } = useWallet()
   const { notify } = useToast()
   const role = poolRole(state, activeIdentity)
   const [feePrefill, setFeePrefill] = useState<string | null>(null)
   // A failed broadcast usually means a committed coin moved — keep the reason on screen with the fix
   const [broadcastError, setBroadcastError] = useState<string | null>(null)
-  const navigate = useNavigate()
   const relockSupported = backend.platform.createRelock != null
   const relockable = canRelock({
     supported: relockSupported,
@@ -300,7 +298,7 @@ function SigningActions ({ state }: { state: PoolState }): ReactNode {
                 {' '}A rejected registration usually means a member moved the coins they committed. You can publish a
                 new lock with fresh shares — every member signs consent and funding again.
                 {' '}
-                <Button size='sm' onClick={() => navigate('?tab=members&relock=1')}>Remake the lock</Button>
+                <Button size='sm' onClick={() => onRelock()}>Remake the lock</Button>
               </>
               )
             : relockSupported && state.lock != null && (state.regTx?.height ?? null) == null

@@ -70,6 +70,8 @@ export function PoolPage (): ReactNode {
   const governance = state != null && state.lock != null
   const tab: Tab = (requestedTab === 'system' && myMember == null) || (requestedTab === 'governance' && !governance) ? 'activity' : requestedTab
   const setTab = (value: string): void => setParams(p => { p.set('tab', value); return p }, { replace: true })
+  // The broadcast step's recovery: land on the members tab with the re-lock selector already open
+  const startRelock = (): void => setParams(p => { p.set('tab', 'members'); p.set('relock', '1'); return p }, { replace: true })
 
   useEffect(() => { setDetailsOpen(false); setEditDetailsOpen(false) }, [poolId])
 
@@ -111,7 +113,7 @@ export function PoolPage (): ReactNode {
     </Card>
   )
   const actions = state != null
-    ? <ActionPanel state={state} onShowMembers={() => setTab('members')} />
+    ? <ActionPanel state={state} onShowMembers={() => setTab('members')} onRelock={startRelock} />
     : (
       <Card>
         {preview != null && preview.lock == null
