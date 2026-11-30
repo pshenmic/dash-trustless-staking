@@ -25,6 +25,11 @@ export interface PlatformSource {
   listJoinsByPools: (poolIds: string[]) => Promise<Join[]>
   /** Locks for the given pools (index poolId + $ownerId) */
   listLocks: (poolIds: string[]) => Promise<Lock[]>
+  /**
+   * Re-locks of one pool by its creator (`lock_v2`). Present only on a generation whose contract has
+   * the type; the index needs both keys, so this cannot be batched like `listLocks`.
+   */
+  listPoolRelocks?: (poolId: string, ownerId: string) => Promise<Lock[]>
   listConsents: (lockId: string) => Promise<Consent[]>
   listFundings: (lockId: string) => Promise<Funding[]>
   /** The creator's fee signatures for a lock, when the creator pays the registration fee */

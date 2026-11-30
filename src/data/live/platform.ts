@@ -299,14 +299,18 @@ export function createLivePlatform (sdk: DashPlatformSDK, contract: ContractSour
     listJoinsByPools: async poolIds => poolIds.length === 0
       ? []
       : await queryAll('join', [['poolId', 'in', poolIds]], [['poolId', 'asc'], ['$createdAt', 'asc']]),
-    listLocks: async poolIds => {
-      if (poolIds.length === 0) return []
-      const first = await queryAll('lock', [['poolId', 'in', poolIds]], [['poolId', 'asc']])
-      if (!hasLockV2) return first
-      // A re-lock supersedes the earlier round; which one is active is a reader rule (findPoolLock)
-      const later = await queryAll('lock_v2', [['poolId', 'in', poolIds]], [['poolId', 'asc']])
-      return [...first, ...later]
-    },
+    listLocks: async poolIds => poolIds.length === 0
+      ? []
+      : await queryAll('lock', [['poolId', 'in', poolIds]], [['poolId', 'asc']]),
+    // `lock_v2`'s index is (poolId, $ownerId, $createdAt) with range_countable false, so the poolId
+    // range that `listLocks` uses is refused — a re-lock is asked for with both keys instead, and
+    // only for a pool the creator already locked (a re-lock always follows a first lock)
+    ...(hasLockV2
+      ? {
+          listPoolRelocks: async (poolId: string, ownerId: string): Promise<Lock[]> =>
+            await queryAll('lock_v2', [['poolId', '==', poolId], ['$ownerId', '==', ownerId]], [['$createdAt', 'asc']])
+        }
+      : {}),
     listConsents: async lockId => await query('consent', [['lockId', '==', lockId]]),
     listFundings: async lockId => await query('funding', [['lockId', '==', lockId]]),
     listFeeFundings: async lockId => await query('feeFunding', [['lockId', '==', lockId]]),
