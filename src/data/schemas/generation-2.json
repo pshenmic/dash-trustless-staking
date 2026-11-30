@@ -312,6 +312,81 @@
     ],
     "additionalProperties": false
   },
+  "lock_v2": {
+    "type": "object",
+    "documentsMutable": false,
+    "canBeDeleted": false,
+    "description": "A re-lock: the pool creator's later member selection after a locked pool could not register. Clients count only the newest lock by the pool owner.",
+    "properties": {
+      "poolId": {
+        "type": "array",
+        "byteArray": true,
+        "minItems": 32,
+        "maxItems": 32,
+        "contentMediaType": "application/x.dash.dpp.identifier",
+        "position": 0,
+        "description": "Pool document ID"
+      },
+      "joinIds": {
+        "type": "array",
+        "byteArray": true,
+        "minItems": 64,
+        "maxItems": 256,
+        "position": 1,
+        "description": "Join document IDs in share order, concatenated (2 to 8 x 32 bytes)"
+      },
+      "feeInputs": {
+        "type": "array",
+        "byteArray": true,
+        "minItems": 36,
+        "maxItems": 360,
+        "position": 2,
+        "description": "Creator fee outpoints: txid (32 bytes, internal order) + vout (uint32 LE), concatenated. 1 to 10 inputs; length must be a multiple of 36"
+      },
+      "feeChangeAddress": {
+        "type": "string",
+        "minLength": 26,
+        "maxLength": 64,
+        "position": 3,
+        "description": "Change address for the creator's fee inputs; omit when the inputs exactly cover the fee"
+      },
+      "entries": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 8,
+        "position": 4,
+        "description": "The accepted shares in share order, each a packed hex entry copied from its join at lock time: joinId(32) | ownerId(32) | amount(8 LE) | ownerKeyId(20) | refundScript | rewardScript | changeScript | inputCount | 36 x inputs",
+        "items": {
+          "type": "string",
+          "minLength": 80,
+          "maxLength": 2048
+        }
+      }
+    },
+    "required": [
+      "poolId",
+      "joinIds",
+      "$createdAt"
+    ],
+    "indices": [
+      {
+        "name": "poolHistory",
+        "properties": [
+          {
+            "poolId": "asc"
+          },
+          {
+            "$ownerId": "asc"
+          },
+          {
+            "$createdAt": "asc"
+          }
+        ],
+        "unique": false
+      }
+    ],
+    "additionalProperties": false
+  },
   "consent": {
     "type": "object",
     "documentsMutable": false,

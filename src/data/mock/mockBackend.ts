@@ -248,6 +248,12 @@ const platform: PlatformSource = {
     }
     return create(state.locks, identity, data)
   },
+  // A re-lock is a second lock for the same pool: no "already locked" guard, and readers take the
+  // newest, so the sandbox follows the same rule as the live contract
+  async createRelock (identity, data) {
+    await latency()
+    return create(state.locks, identity, data)
+  },
   async createConsent (identity, data) {
     await latency()
     return create(state.consents, identity, data)

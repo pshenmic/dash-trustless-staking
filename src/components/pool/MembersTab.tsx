@@ -25,11 +25,26 @@ import { poolRole } from './role'
 export function MembersTab ({ state }: { state: PoolState }): ReactNode {
   const { activeIdentity } = useWallet()
   const role = poolRole(state, activeIdentity)
+  const [relocking, setRelocking] = useState(false)
 
   if (state.lock == null) {
     return role.isCreator ? <LockSelector state={state} /> : <JoinList state={state} />
   }
-  return <LockedMembers state={state} />
+  if (relocking) return <LockSelector state={state} relock onCancel={() => setRelocking(false)} />
+  return <LockedMembers state={state} onRelock={canRelock(state, role.isCreator) ? () => setRelocking(true) : undefined} />
+}
+
+/**
+ * A re-lock is a second lock document, so it needs the deployed `lock_v2` type — the write method only
+ * exists on such a contract — together with an unmined pool and the creator, who is the one the lock
+ * index names.
+ */
+function canRelock (state: PoolState, isCreator: boolean): boolean {
+  if (!isCreator || state.lock == null) return false
+  if (backend.platform.createRelock == null) return false
+  // Chain truth outranks everything: once the registration is in a block a new lock changes nothing
+  if (state.regTx != null && state.regTx.height != null) return false
+  return state.status !== 'DISSOLVING' && state.status !== 'DISSOLVED'
 }
 
 function JoinList ({ state }: { state: PoolState }): ReactNode {
@@ -188,13 +203,14 @@ function MemberIdentity ({ id, active }: { id: string, active: boolean }): React
 }
 
 /** Creator view before the lock: pick joins that add up to exactly 1000 DASH, in share order */
-function LockSelector ({ state }: { state: PoolState }): ReactNode {
+function LockSelector ({ state, relock = false, onCancel }: { state: PoolState, relock?: boolean, onCancel?: () => void }): ReactNode {
   const { activeIdentity } = useWallet()
   const { settings, toggleBan } = useSettings()
   const { ref } = useGeneration()
   const { network } = useNetwork()
   const { notify } = useToast()
-  const [selected, setSelected] = useState<string[]>([])
+  // A re-lock starts from the current selection so the creator only swaps what they have to
+  const [selected, setSelected] = useState<string[]>(relock ? (state.lock?.joinIds ?? []) : [])
   const [confirming, setConfirming] = useState(false)
   const creatorPays = state.pool.feePayer === 'creator'
   const [feeUtxos, setFeeUtxos] = useState<string[]>([''])
@@ -271,10 +287,12 @@ function LockSelector ({ state }: { state: PoolState }): ReactNode {
     setSelected(list => list.includes(id) ? list.filter(x => x !== id) : [...list, id])
   }
 
+  const writeLock = relock ? backend.platform.createRelock : backend.platform.createLock
   const lock = useWrite(async () => {
     if (activeIdentity == null) throw new Error('Connect your identity first')
+    if (writeLock == null) throw new Error('This contract cannot re-lock yet')
     const feeChange = feeChangeAddress.trim()
-    return await backend.platform.createLock(activeIdentity, {
+    return await writeLock(activeIdentity, {
       poolId: state.pool.id,
       joinIds: selected,
       // The lock carries the accepted shares themselves, so an auditor does not need to resolve each join
@@ -289,7 +307,7 @@ function LockSelector ({ state }: { state: PoolState }): ReactNode {
     lock.mutate(undefined, {
       onSuccess: () => {
         setConfirming(false)
-        notify('Pool locked. Members can sign now.')
+        notify(relock ? 'Pool re-locked. Every member signs again.' : 'Pool locked. Members can sign now.')
       },
       onError: e => notify(errorMessage(e), 'error')
     })
@@ -394,15 +412,29 @@ function LockSelector ({ state }: { state: PoolState }): ReactNode {
         </Notice>
       )}
 
-      <Button colorScheme='brand' size='md' disabled={!ready} onClick={() => setConfirming(true)}>
-        {chosen.length > 0 && funding.isFetching ? 'Checking members’ UTXOs…' : `Lock pool with ${chosen.length} members`}
-      </Button>
+      {relock && (
+        <Notice tone='warning' title='Re-locking replaces the current selection'>
+          A new lock supersedes the one published {relativeTime(state.lock?.createdAt ?? 0)}. Every member signs
+          consent and funding again — the current lock and its signatures stay on chain but stop counting. Nothing
+          has been broadcast, so no coins move.
+        </Notice>
+      )}
 
-      <Dialog open={confirming} onOpenChange={setConfirming} title='Lock the pool?' maxWidth='md' horizontalMargin={12} className='!rounded-3xl dark:!border-line dark:!bg-surface'>
+      <Button colorScheme='brand' size='md' disabled={!ready} onClick={() => setConfirming(true)}>
+        {chosen.length > 0 && funding.isFetching
+          ? 'Checking members’ UTXOs…'
+          : `${relock ? 'Re-lock' : 'Lock pool'} with ${chosen.length} members`}
+      </Button>
+      {relock && onCancel != null && (
+        <Button size='md' onClick={onCancel}>Back to the current members</Button>
+      )}
+
+      <Dialog open={confirming} onOpenChange={setConfirming} title={relock ? 'Re-lock the pool?' : 'Lock the pool?'} maxWidth='md' horizontalMargin={12} className='!rounded-3xl dark:!border-line dark:!bg-surface'>
         <div className='flex flex-col gap-4 text-small'>
           <p className='text-muted'>
-            The lock is final. You can’t lock this pool again: if a member never signs or spends their coins, the pool
-            stays unformed and you’ll need to create a new one.
+            {relock
+              ? 'The new lock becomes the one that counts. Every member signs consent and funding again, and the signatures on the earlier round are ignored from then on.'
+              : 'The lock is final. You can’t lock this pool again on this contract: if a member never signs or spends their coins, the pool stays unformed and you’ll need to create a new one.'}
           </p>
           <ol className='divide-y divide-line/70 rounded-2xl bg-surface-2 px-4'>
             {chosen.map((j, i) => (
@@ -412,14 +444,14 @@ function LockSelector ({ state }: { state: PoolState }): ReactNode {
               </li>
             ))}
           </ol>
-          <Button colorScheme='brand' size='md' onClick={submit} disabled={lock.isPending}>{lock.isPending ? 'Publishing…' : 'Publish lock'}</Button>
+          <Button colorScheme='brand' size='md' onClick={submit} disabled={lock.isPending}>{lock.isPending ? 'Publishing…' : (relock ? 'Publish re-lock' : 'Publish lock')}</Button>
         </div>
       </Dialog>
     </div>
   )
 }
 
-function LockedMembers ({ state }: { state: PoolState }): ReactNode {
+function LockedMembers ({ state, onRelock }: { state: PoolState, onRelock?: () => void }): ReactNode {
   const { activeIdentity } = useWallet()
   const [open, setOpen] = useState<string | null>(null)
   const selectedIds = new Set(state.members.map(m => m.join.id))
@@ -486,6 +518,15 @@ function LockedMembers ({ state }: { state: PoolState }): ReactNode {
             })}
           </ul>
         </div>
+      )}
+
+      {onRelock != null && (
+        <Notice tone='warning' title='This selection cannot register'>
+          If a member cannot sign, or moved the coins they committed, publish a new lock with fresh shares instead of
+          abandoning the pool. Every member signs consent and funding again.
+          {' '}
+          <Button size='sm' onClick={onRelock}>Re-lock with new shares</Button>
+        </Notice>
       )}
     </div>
   )

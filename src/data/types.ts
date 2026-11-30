@@ -59,6 +59,8 @@ export interface PlatformSource {
   createPool: (identity: string, data: NewDocument<Pool>) => Promise<Pool>
   createJoin: (identity: string, data: NewDocument<Join>) => Promise<Join>
   createLock: (identity: string, data: NewDocument<Lock>) => Promise<Lock>
+  /** Publish a second lock (`lock_v2`); present only on a generation whose contract has the type */
+  createRelock?: (identity: string, data: NewDocument<Lock>) => Promise<Lock>
   createConsent: (identity: string, data: NewDocument<Consent>) => Promise<Consent>
   createFunding: (identity: string, data: NewDocument<Funding>) => Promise<Funding>
   createFeeFunding: (identity: string, data: NewDocument<Funding>) => Promise<Funding>
@@ -172,6 +174,11 @@ export interface ContractSource {
   schema: Record<string, unknown>
   /** Version of the deployed contract itself, not of the app generation */
   deployedVersion: number
+  /**
+   * Whether the deployed contract has the `lock_v2` type. The schema carries it as soon as it is
+   * written, but querying a type the contract does not have fails, so this flips with the deploy.
+   */
+  relock?: boolean
 }
 
 export interface Backend {

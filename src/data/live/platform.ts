@@ -8,7 +8,7 @@ import type {
   Consent, Feedback, Funding, Join, Lock, Message, Network, Outpoint, Pool, PoolMeta, Vote
 } from '../../lib/types'
 import { schemaHasDocument } from '../../contracts'
-import type { ContractSource, PlatformSource } from '../types'
+import type { ContractSource, NewDocument, PlatformSource } from '../types'
 
 /*
  * PlatformSource over one deployed data contract, using dash-platform-sdk.
@@ -97,6 +97,19 @@ export function createLivePlatform (sdk: DashPlatformSDK, contract: ContractSour
   // Generation 1 has no poolMeta type: asking Drive for it fails with "document type poolMeta not
   // found", and one such query used to sink the dashboard's cross-generation fan-out
   const hasPoolMeta = schemaHasDocument(contract.schema, 'poolMeta')
+  // Same rule for lock_v2: querying a type the deployed contract does not have fails the request,
+  // so the merge only happens once the update is broadcast and the flag is flipped with it
+  const hasLockV2 = contract.relock === true && schemaHasDocument(contract.schema, 'lock_v2')
+
+  // A re-lock is the same document shape under a different type, so one decoder serves both
+  const decodeLock = (doc: RawDocument): Lock => ({
+    ...base(doc),
+    poolId: asId(doc.properties.poolId),
+    joinIds: decodeJoinIds(asBytes(doc.properties.joinIds)),
+    ...(doc.properties.feeInputs != null ? { feeInputs: decodeOutpoints(asBytes(doc.properties.feeInputs)) } : {}),
+    ...(typeof doc.properties.feeChangeAddress === 'string' && doc.properties.feeChangeAddress !== '' ? { feeChangeAddress: doc.properties.feeChangeAddress } : {}),
+    ...(doc.properties.entries != null ? { entries: unpackEntries(asStrings(doc.properties.entries), network) } : {})
+  })
 
   const decoders = {
     pool: (doc: RawDocument): Pool => {
@@ -132,14 +145,8 @@ export function createLivePlatform (sdk: DashPlatformSDK, contract: ContractSour
         ...(p.encryptionKeyId != null ? { encryptionKeyId: asNumber(p.encryptionKeyId) } : {})
       }
     },
-    lock: (doc: RawDocument): Lock => ({
-      ...base(doc),
-      poolId: asId(doc.properties.poolId),
-      joinIds: decodeJoinIds(asBytes(doc.properties.joinIds)),
-      ...(doc.properties.feeInputs != null ? { feeInputs: decodeOutpoints(asBytes(doc.properties.feeInputs)) } : {}),
-      ...(typeof doc.properties.feeChangeAddress === 'string' && doc.properties.feeChangeAddress !== '' ? { feeChangeAddress: doc.properties.feeChangeAddress } : {}),
-      ...(doc.properties.entries != null ? { entries: unpackEntries(asStrings(doc.properties.entries), network) } : {})
-    }),
+    lock: decodeLock,
+    lock_v2: decodeLock,
     consent: (doc: RawDocument): Consent => ({ ...base(doc), lockId: asId(doc.properties.lockId), signature: base64.encode(asBytes(doc.properties.signature)) }),
     funding: (doc: RawDocument): Funding => ({ ...base(doc), lockId: asId(doc.properties.lockId), scriptSigs: decodeScriptSigs(asBytes(doc.properties.scriptSigs)) }),
     feeFunding: (doc: RawDocument): Funding => ({ ...base(doc), lockId: asId(doc.properties.lockId), scriptSigs: decodeScriptSigs(asBytes(doc.properties.scriptSigs)) }),
@@ -292,9 +299,14 @@ export function createLivePlatform (sdk: DashPlatformSDK, contract: ContractSour
     listJoinsByPools: async poolIds => poolIds.length === 0
       ? []
       : await queryAll('join', [['poolId', 'in', poolIds]], [['poolId', 'asc'], ['$createdAt', 'asc']]),
-    listLocks: async poolIds => poolIds.length === 0
-      ? []
-      : await queryAll('lock', [['poolId', 'in', poolIds]], [['poolId', 'asc']]),
+    listLocks: async poolIds => {
+      if (poolIds.length === 0) return []
+      const first = await queryAll('lock', [['poolId', 'in', poolIds]], [['poolId', 'asc']])
+      if (!hasLockV2) return first
+      // A re-lock supersedes the earlier round; which one is active is a reader rule (findPoolLock)
+      const later = await queryAll('lock_v2', [['poolId', 'in', poolIds]], [['poolId', 'asc']])
+      return [...first, ...later]
+    },
     listConsents: async lockId => await query('consent', [['lockId', '==', lockId]]),
     listFundings: async lockId => await query('funding', [['lockId', '==', lockId]]),
     listFeeFundings: async lockId => await query('feeFunding', [['lockId', '==', lockId]]),
@@ -376,6 +388,24 @@ export function createLivePlatform (sdk: DashPlatformSDK, contract: ContractSour
       if (lock.feeChangeAddress != null && lock.feeChangeAddress !== '') data.feeChangeAddress = lock.feeChangeAddress
       return await publish(identity, 'lock', data)
     },
+    // The second lock of a pool, written only against a contract that has the type. The method's
+    // presence is the capability the UI checks: absent means "this contract cannot re-lock yet"
+    ...(hasLockV2
+      ? {
+          createRelock: async (identity: string, lock: NewDocument<Lock>): Promise<Lock> => {
+            const data: Record<string, unknown> = { poolId: idBytes(lock.poolId), joinIds: concatBytes(...lock.joinIds.map(idBytes)) }
+            if (lock.entries != null && lock.entries.length > 0) {
+              data.entries = lock.entries.map(entry => {
+                if (entry == null) throw new Error('A missing share cannot be packed into the lock')
+                return packEntry(entry, network)
+              })
+            }
+            if (lock.feeInputs != null && lock.feeInputs.length > 0) data.feeInputs = encodeOutpoints(lock.feeInputs)
+            if (lock.feeChangeAddress != null && lock.feeChangeAddress !== '') data.feeChangeAddress = lock.feeChangeAddress
+            return await publish(identity, 'lock_v2', data)
+          }
+        }
+      : {}),
     createConsent: async (identity, consent) => await publish(identity, 'consent', {
       lockId: idBytes(consent.lockId), signature: base64.decode(consent.signature)
     }),

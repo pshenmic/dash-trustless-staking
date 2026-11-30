@@ -1,4 +1,5 @@
 import { REGISTRATION_GRACE_BLOCKS } from './consensus'
+import { compareDocumentIds } from './documentId'
 import type { ChainTx, Consent, Funding, Join, Lock, MasternodeEntry, Pool, PoolListStatus, PoolStatus } from './types'
 
 /*
@@ -14,12 +15,21 @@ import type { ChainTx, Consent, Funding, Join, Lock, MasternodeEntry, Pool, Pool
  *   DISSOLVED   the registration was mined but the masternode is gone from the list
  */
 
-/** The pool's lock: the pool owner's lock for this pool. The unique index allows at most one. */
-export function findPoolLock (pool: Pool, locks: Lock[]): Lock | null {
-  const own = locks
+/**
+ * Every lock the pool owner published for this pool, oldest first.
+ *
+ * `lock` is unique per (poolId, $ownerId), so there is at most one on a contract with that index;
+ * `lock_v2` has no such index and a re-lock supersedes the earlier round.
+ */
+export function poolLocks (pool: Pool, locks: Lock[]): Lock[] {
+  return locks
     .filter(l => l.poolId === pool.id && l.ownerId === pool.ownerId)
-    .sort((a, b) => a.createdAt - b.createdAt)
-  return own[0] ?? null
+    .sort((a, b) => a.createdAt - b.createdAt || compareDocumentIds(a.id, b.id))
+}
+
+/** The active lock: the newest one, ties by document id, so two honest readers never disagree. */
+export function findPoolLock (pool: Pool, locks: Lock[]): Lock | null {
+  return poolLocks(pool, locks).at(-1) ?? null
 }
 
 export function listStatus (lock: Lock | null): PoolListStatus {

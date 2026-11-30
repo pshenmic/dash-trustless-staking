@@ -152,7 +152,10 @@ selected set auditable from the lock alone; the registration transaction is stil
 named in `joinIds`. A lock published before `entries` existed has no entries and remains valid.
 
 Indices: **`poolId + $ownerId` unique**. The pool owner can therefore lock a pool only once.
-**No re-locking:** to retry, the creator makes a new pool.
+**No re-locking on this type:** the unique index cannot be changed in place, so a second lock is
+impossible and a moved UTXO means a new pool. A `lock_v2` type with a non-unique
+`poolId + $ownerId + $createdAt` index is designed but not deployed — see
+[`docs/superpowers/specs/2026-11-30-relock-design.md`](docs/superpowers/specs/2026-11-30-relock-design.md).
 
 ### `consent` (owner: member)
 | Field | Type | Notes |
