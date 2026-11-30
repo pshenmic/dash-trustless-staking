@@ -167,11 +167,8 @@ function SigningActions ({ state, onRelock }: { state: PoolState, onRelock: () =
   const [feePrefill, setFeePrefill] = useState<string | null>(null)
   // A failed broadcast usually means a committed coin moved — keep the reason on screen with the fix
   const [broadcastError, setBroadcastError] = useState<string | null>(null)
-  // A share can be replaced while the pool is locked; it only counts once the creator locks again
-  const [replaceOpen, setReplaceOpen] = useState(false)
   // Withdrawing the lock so members can fix their shares, before anything is broadcast
   const [releaseOpen, setReleaseOpen] = useState(false)
-  const { ref } = useGeneration()
   const relockSupported = backend.platform.createRelock != null
   const relockable = canRelock({
     supported: relockSupported,
@@ -345,17 +342,6 @@ function SigningActions ({ state, onRelock }: { state: PoolState, onRelock: () =
               ? ' Only the pool creator can publish a new lock.'
               : null}
         </Notice>
-      )}
-
-      {state.regTx?.height == null && role.myJoin != null && ref.canWrite && (
-        <div className='flex flex-col gap-1.5 border-t border-line/60 pt-4'>
-          <Button size='md' onClick={() => setReplaceOpen(true)}>Replace my share</Button>
-          <span className='text-small text-muted'>
-            Publishing a new share does not touch the current lock — it only makes a fresh share available for the
-            next one. The creator has to lock again for it to count.
-          </span>
-          <JoinDialog pool={state.pool} open={replaceOpen} onOpenChange={setReplaceOpen} initial={role.myJoin} />
-        </div>
       )}
 
       {canRelease && (

@@ -151,3 +151,22 @@ describe('poolEvents — the creator’s registration fee', () => {
     expect(poolEvents(state({})).map(e => e.text)).not.toContain('signed the 0.0002 DASH registration fee')
   })
 })
+
+describe('poolEvents — a release is an act', () => {
+  const state = (over: Partial<PoolState> = {}): PoolState => ({
+    pool: { id: 'pool', ownerId: 'creator', createdAt: 0, name: 'Pool', description: '', archived: false },
+    joins: [], allJoins: [], lock: null, locks: [], releasedLock: null, releases: [], members: [],
+    status: 'NEW', regTx: null,
+    ...over
+  }) as unknown as PoolState
+  const release = { id: 'release', ownerId: 'creator', createdAt: 500, poolId: 'pool', lockId: 'lock' }
+
+  test('the feed shows the release that let shares be replaced', () => {
+    expect(poolEvents(state({ releases: [release] })).map(e => e.text))
+      .toContain('released the pool so shares can be replaced')
+  })
+
+  test('a pool nobody released logs no release line', () => {
+    expect(poolEvents(state()).map(e => e.text).join(' ')).not.toContain('released the pool')
+  })
+})

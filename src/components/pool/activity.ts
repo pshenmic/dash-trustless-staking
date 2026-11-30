@@ -86,6 +86,19 @@ function lockEvents (state: PoolState): PoolEvent[] {
   }))
 }
 
+/**
+ * One line per release the owner published: withdrawing a lock is an act, and it is what lets members
+ * replace their shares before the next lock.
+ */
+function releaseEvents (state: PoolState): PoolEvent[] {
+  return (state.releases ?? []).map(release => ({
+    at: release.createdAt,
+    who: release.ownerId,
+    text: 'released the pool so shares can be replaced',
+    tone: 'brand' as const
+  }))
+}
+
 export function poolEvents (state: PoolState, metas: PoolMeta[] = []): PoolEvent[] {
   const documents: PoolEvent[] = [
     { at: state.pool.createdAt, who: state.pool.ownerId, text: 'created the pool', tone: 'brand' },
@@ -93,6 +106,7 @@ export function poolEvents (state: PoolState, metas: PoolMeta[] = []): PoolEvent
     ...joinEvents(state.allJoins),
     // One line per lock: publishing a re-lock is an act too, and the earlier round stays in the history
     ...lockEvents(state),
+    ...releaseEvents(state),
     ...state.members.flatMap(m => [
       ...(m.consent == null ? [] : [{ at: m.consent.createdAt, who: m.join.ownerId, text: 'signed their consent' }]),
       ...(m.funding == null ? [] : [{ at: m.funding.createdAt, who: m.join.ownerId, text: 'signed their coins' }])

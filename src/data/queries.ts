@@ -6,7 +6,7 @@ import {
   derivePoolStatus, findPoolLock, listStatus, lockMembers, memberDocument, poolLocks, releasedLockFor, signingStage, type SigningStage
 } from '../lib/status'
 import type {
-  ChainTx, Consent, Duffs, Feedback, Funding, Join, Lock, MasternodeEntry, Network, Outpoint, Pool, PoolListStatus, PoolStatus, Prevout, Vote, VoteOutcome
+  ChainTx, Consent, Duffs, Feedback, Funding, Join, Lock, MasternodeEntry, Network, Outpoint, Pool, PoolListStatus, PoolStatus, Prevout, Release, Vote, VoteOutcome
 } from '../lib/types'
 import { latestJoins } from '../lib/joins'
 import { entriesProblems } from '../lib/lockEntries'
@@ -261,6 +261,8 @@ export interface PoolState {
   locks: Lock[]
   /** The lock the creator withdrew with a release, if one voids the newest lock */
   releasedLock: Lock | null
+  /** Releases signed by the pool owner, oldest first — one per withdrawn lock, for the activity feed */
+  releases: Release[]
   /** Lock members in share order (only when a lock exists) */
   members: MemberState[]
   /** The creator's fee signatures, when the creator pays the registration fee */
@@ -389,6 +391,8 @@ export async function fetchPoolState (poolId: string, preloaded?: Pool | null, p
   // register, and only a newer lock (lock_v2) changes the share table. A release by the pool owner is
   // the one thing that withdraws it — then the pool reads as forming again and members may replace shares.
   const newestLock = findPoolLock(pool, locks)
+  // Only the owner's releases are the pool's actions; a stranger's may be published but counts for nothing
+  const ownerReleases = releases.filter(r => r.poolId === pool.id && r.ownerId === pool.ownerId)
   const releasedLock = releasedLockFor(pool, newestLock, releases)
   const lock = releasedLock == null ? newestLock : null
   // The contract cannot bound these, so the terms are re-checked on every read — live only: a mock pool
@@ -397,7 +401,7 @@ export async function fetchPoolState (poolId: string, preloaded?: Pool | null, p
   const termProblems = backend.mode === 'live' ? poolTermProblems(pool, 'testnet') : []
 
   const base: PoolState = {
-    pool, joins, allJoins: validJoins, lock, locks: poolLocks(pool, locks), releasedLock, members: [], feeFunding: null, lockProblems: termProblems, registration: null, finalTx: null,
+    pool, joins, allJoins: validJoins, lock, locks: poolLocks(pool, locks), releasedLock, releases: ownerReleases, members: [], feeFunding: null, lockProblems: termProblems, registration: null, finalTx: null,
     regTx: null, masternode: null, registeredHeight: null, height, status: 'NEW', dissolutionTxid: null, stage: null,
     consentCount: 0, fundingCount: 0, operatorKey: { masternode: null, otherPools: [] }, prevouts: new Map(), broadcastProblems: [], dataGaps: []
   }
