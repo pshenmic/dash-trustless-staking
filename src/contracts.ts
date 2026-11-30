@@ -24,6 +24,13 @@ export interface ContractRef extends ContractSource {
    * the deploy lands — flip this together with `deployedVersion` when it does.
    */
   entryFee: boolean
+  /**
+   * Whether the deployed contract carries the `lock_v2` type — a second lock, so a pool whose share
+   * table can no longer register (a moved UTXO) can be re-locked instead of abandoned. The type is in
+   * the schema now, but querying a type the contract does not have fails the whole query set, so this
+   * stays false until version 3 is broadcast — flip it together with `deployedVersion`.
+   */
+  relock: boolean
 }
 
 /** Oldest first. The default generation is the last entry that accepts writes. */
@@ -37,7 +44,8 @@ export const GENERATIONS: ContractRef[] = [
     // Existing pools stay readable, completable and dissolvable; new pools and joins are generation 2
     canWrite: false,
     archivedPool: false,
-    entryFee: false
+    entryFee: false,
+    relock: false
   },
   {
     slug: 'v2',
@@ -51,7 +59,8 @@ export const GENERATIONS: ContractRef[] = [
     // The deployed contract carries poolMeta.archived from the start
     archivedPool: true,
     // Version 2 (2026-11-28) adds pool.entryFee / pool.entryFeeAddress
-    entryFee: true
+    entryFee: true,
+    relock: false
   }
 ]
 

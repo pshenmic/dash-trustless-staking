@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { poolEvents, poolMetaEvents, voteEvents } from './activity'
-import type { Join, PoolMeta, Vote } from '../../lib/types'
+import type { Join, Lock, PoolMeta, Vote } from '../../lib/types'
 import type { PoolState } from '../../data/queries'
 
 const PROP = '5884221907e247d044102fbc3e20544b999ecbfc0fef3b4f8f4607da1f6f5abe'
@@ -108,6 +108,28 @@ describe('poolEvents — status is a state, not an act', () => {
 
   test('dissolution still logs, because it moved every member’s coins', () => {
     expect(texts({ status: 'DISSOLVED' })).toContain('Masternode dissolved')
+  })
+})
+
+describe('poolEvents — a re-lock is an act too', () => {
+  const state = (locks: Lock[]): PoolState => ({
+    pool: { id: 'pool', ownerId: 'creator', createdAt: 0, name: 'Pool', description: '', archived: false },
+    joins: [], allJoins: [], lock: locks.at(-1) ?? null, locks, members: [], status: 'SIGNING', regTx: null
+  }) as unknown as PoolState
+  const lock = (id: string, createdAt: number): Lock => ({
+    id, poolId: 'pool', ownerId: 'creator', joinIds: [], createdAt
+  })
+
+  test('the superseded lock keeps its line and the new one reads as a re-lock', () => {
+    const lines = poolEvents(state([lock('ab', 100), lock('ac', 200)])).map(e => e.text)
+    expect(lines.filter(line => line.includes('locked the pool'))).toEqual([
+      'locked the pool',
+      're-locked the pool with 0 members'
+    ])
+  })
+
+  test('a pool locked once still reads as a plain lock', () => {
+    expect(poolEvents(state([lock('ab', 100)])).map(e => e.text)).toContain('locked the pool with 0 members')
   })
 })
 

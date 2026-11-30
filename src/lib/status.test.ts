@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
-import { derivePoolStatus, poolErrorCause, type StatusInput } from './status.js'
+import { derivePoolStatus, findPoolLock, poolErrorCause, type StatusInput } from './status.js'
+import type { Lock, Pool } from './types.js'
 
 type Input = Omit<StatusInput, 'masternodeListHeight'> & { masternodeListHeight?: number | null }
 
@@ -145,5 +146,28 @@ describe('poolErrorCause — why it reads Error', () => {
     expect(poolErrorCause({
       status: 'ERROR', masternode: node({ isValid: false, service: '85.209.243.52:19999' }), lockProblems: [], broadcastProblems: []
     })).toEqual({ kind: 'invalid', service: '85.209.243.52:19999' })
+  })
+})
+
+describe('findPoolLock — the newest lock is the active one', () => {
+  const pool = { id: 'pool', ownerId: 'creator' } as unknown as Pool
+  const lock = (over: Partial<Lock> = {}): Lock => ({
+    id: 'lock', poolId: 'pool', ownerId: 'creator', joinIds: [], createdAt: 100, ...over
+  })
+
+  test('a re-lock supersedes the earlier selection', () => {
+    expect(findPoolLock(pool, [lock({ id: 'first', createdAt: 100 }), lock({ id: 'second', createdAt: 200 })])?.id).toBe('second')
+  })
+
+  test('the same $createdAt is decided by the document id, so two honest readers agree', () => {
+    expect(findPoolLock(pool, [lock({ id: 'ab' }), lock({ id: 'ac' })])?.id).toBe('ac')
+  })
+
+  test('a lock published by anyone else is ignored, however new it is', () => {
+    expect(findPoolLock(pool, [lock({ id: 'mine' }), lock({ id: 'theirs', ownerId: 'stranger', createdAt: 900 })])?.id).toBe('mine')
+  })
+
+  test('no lock reads as unlocked', () => {
+    expect(findPoolLock(pool, [])).toBeNull()
   })
 })

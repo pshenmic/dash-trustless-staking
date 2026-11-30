@@ -3,7 +3,7 @@ import { joinProblems, onchainOwnerProblems, poolTermProblems, selectionProblems
 import { finalTxProblems } from '../lib/preflight'
 import { clearDissolution, pendingDissolution } from '../lib/pendingDissolution'
 import {
-  derivePoolStatus, findPoolLock, listStatus, lockMembers, memberDocument, signingStage, type SigningStage
+  derivePoolStatus, findPoolLock, listStatus, lockMembers, memberDocument, poolLocks, signingStage, type SigningStage
 } from '../lib/status'
 import type {
   ChainTx, Consent, Duffs, Feedback, Funding, Join, Lock, MasternodeEntry, Network, Outpoint, Pool, PoolListStatus, PoolStatus, Prevout, Vote, VoteOutcome
@@ -233,6 +233,8 @@ export interface PoolState {
   /** Every valid join document, oldest first. The activity feed reads this so a superseded join stays in the history */
   allJoins: Join[]
   lock: Lock | null
+  /** Every lock the creator published, oldest first. More than one means the pool was re-locked */
+  locks: Lock[]
   /** Lock members in share order (only when a lock exists) */
   members: MemberState[]
   /** The creator's fee signatures, when the creator pays the registration fee */
@@ -361,7 +363,7 @@ export async function fetchPoolState (poolId: string, preloaded?: Pool | null, p
   const termProblems = backend.mode === 'live' ? poolTermProblems(pool, 'testnet') : []
 
   const base: PoolState = {
-    pool, joins, allJoins: validJoins, lock, members: [], feeFunding: null, lockProblems: termProblems, registration: null, finalTx: null,
+    pool, joins, allJoins: validJoins, lock, locks: poolLocks(pool, locks), members: [], feeFunding: null, lockProblems: termProblems, registration: null, finalTx: null,
     regTx: null, masternode: null, registeredHeight: null, height, status: 'NEW', dissolutionTxid: null, stage: null,
     consentCount: 0, fundingCount: 0, operatorKey: { masternode: null, otherPools: [] }, prevouts: new Map(), broadcastProblems: [], dataGaps: []
   }

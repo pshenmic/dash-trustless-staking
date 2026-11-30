@@ -70,12 +70,29 @@ function joinEvents (joins: Join[]): PoolEvent[] {
   })
 }
 
+/**
+ * One line per lock document: publishing a re-lock is an act too, and the superseded round stays in
+ * the history. Only the active (newest) lock still describes the pool, so only it carries the count.
+ */
+function lockEvents (state: PoolState): PoolEvent[] {
+  const locks = state.locks ?? (state.lock == null ? [] : [state.lock])
+  return locks.map((lock, index) => ({
+    at: lock.createdAt,
+    who: lock.ownerId,
+    text: index === locks.length - 1
+      ? `${index === 0 ? 'locked' : 're-locked'} the pool with ${state.members.length} members`
+      : 'locked the pool',
+    tone: 'brand' as const
+  }))
+}
+
 export function poolEvents (state: PoolState, metas: PoolMeta[] = []): PoolEvent[] {
   const documents: PoolEvent[] = [
     { at: state.pool.createdAt, who: state.pool.ownerId, text: 'created the pool', tone: 'brand' },
     // Every join document is an event: a top-up replaces the member's earlier join but must not erase it
     ...joinEvents(state.allJoins),
-    ...(state.lock == null ? [] : [{ at: state.lock.createdAt, who: state.lock.ownerId, text: `locked the pool with ${state.members.length} members`, tone: 'brand' as const }]),
+    // One line per lock: publishing a re-lock is an act too, and the earlier round stays in the history
+    ...lockEvents(state),
     ...state.members.flatMap(m => [
       ...(m.consent == null ? [] : [{ at: m.consent.createdAt, who: m.join.ownerId, text: 'signed their consent' }]),
       ...(m.funding == null ? [] : [{ at: m.funding.createdAt, who: m.join.ownerId, text: 'signed their coins' }])
