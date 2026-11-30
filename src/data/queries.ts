@@ -42,15 +42,34 @@ export interface PoolSummary {
   ownerAddresses: string[]
 }
 
+/**
+ * Adds the creator's re-locks to a set of first locks.
+ *
+ * `lock_v2`'s index is (poolId, $ownerId, $createdAt) with `range_countable: false`, so the poolId
+ * range `listLocks` uses is refused — each pool is asked with both keys instead. Only a pool that
+ * already has a first lock can have a re-lock, which bounds this to the pools that are locked.
+ */
+async function withRelocks (platform: PlatformSource, pools: Pool[], locks: Lock[]): Promise<Lock[]> {
+  if (platform.listPoolRelocks == null || locks.length === 0) return locks
+  const owners = new Map(pools.map(p => [p.id, p.ownerId]))
+  const relocks: Lock[] = []
+  for (const poolId of new Set(locks.map(l => l.poolId))) {
+    const ownerId = owners.get(poolId)
+    if (ownerId != null) relocks.push(...await platform.listPoolRelocks(poolId, ownerId))
+  }
+  return [...locks, ...relocks]
+}
+
 /** Everything the pools list needs, from Platform only */
 export async function fetchPoolSummaries (platform: PlatformSource = backend.platform): Promise<PoolSummary[]> {
   const pools = await platform.listPools()
   const poolIds = pools.map(p => p.id)
-  const [locks, allJoins, metas] = await Promise.all([
+  const [firstLocks, allJoins, metas] = await Promise.all([
     platform.listLocks(poolIds),
     platform.listJoinsByPools(poolIds),
     platform.listPoolMetasByPools(poolIds)
   ])
+  const locks = await withRelocks(platform, pools, firstLocks)
   return pools.map(document => {
     const pool = withDisplayMeta(document, metas.filter(m => m.poolId === document.id))
     const lock = findPoolLock(pool, locks)
@@ -82,7 +101,7 @@ export async function fetchHomeStats (platform: PlatformSource = backend.platfor
     platform.listLocks(poolIds),
     platform.listJoinsByPools(poolIds)
   ])
-  return homeStats(pools, locks, joins)
+  return homeStats(pools, await withRelocks(platform, pools, locks), joins)
 }
 
 export interface StatsSource {
@@ -99,7 +118,7 @@ export async function fetchStatsSource (platform: PlatformSource = backend.platf
     platform.listLocks(poolIds),
     platform.listJoinsByPools(poolIds)
   ])
-  return { pools, locks, joins }
+  return { pools, locks: await withRelocks(platform, pools, locks), joins }
 }
 
 export interface PoolSentiment {
@@ -123,12 +142,13 @@ export async function fetchProposalSentiment (proposalHash: string, platform: Pl
   const byPool = groupVotesByPool(votes)
   const poolIds = [...byPool.keys()]
   if (poolIds.length === 0) return { proposalHash, pools: [], overall: { yes: 0, no: 0, abstain: 0 } }
-  const [pools, locks, allJoins, metas] = await Promise.all([
+  const [pools, firstLocks, allJoins, metas] = await Promise.all([
     platform.listPools(),
     platform.listLocks(poolIds),
     platform.listJoinsByPools(poolIds),
     platform.listPoolMetasByPools(poolIds)
   ])
+  const locks = await withRelocks(platform, pools, firstLocks)
   const poolMap = new Map(pools.map(p => [p.id, withDisplayMeta(p, metas.filter(m => m.poolId === p.id))]))
   const sentiments: PoolSentiment[] = []
   for (const poolId of poolIds) {
@@ -169,10 +189,11 @@ export async function fetchGovernanceStats (network: Network = 'testnet', platfo
   const votable = await Promise.all(hosted.map(async p => (await chain.getMasternodeByOperatorKey(p.operatorPubKey))?.isValid === true))
   const pools = hosted.filter((_, i) => votable[i])
   const poolIds = pools.map(p => p.id)
-  const [locks, allJoins] = await Promise.all([
+  const [firstLocks, allJoins] = await Promise.all([
     platform.listLocks(poolIds),
     platform.listJoinsByPools(poolIds)
   ])
+  const locks = await withRelocks(platform, pools, firstLocks)
   const membersByPool = new Map<string, Join[]>()
   for (const pool of pools) {
     const lock = findPoolLock(pool, locks)
@@ -342,7 +363,7 @@ export async function fetchOnchainShareOwners (): Promise<OnchainOwnersResult> {
 export async function fetchPoolState (poolId: string, preloaded?: Pool | null, platform: PlatformSource = backend.platform): Promise<PoolState | null> {
   if (preloaded === null) return null
   // joins, locks and height are keyed by poolId, so they don't need to wait for the pool document
-  const [document, allJoins, locks, height, metas] = await Promise.all([
+  const [document, allJoins, firstLocks, height, metas] = await Promise.all([
     preloaded ?? platform.getPool(poolId),
     platform.listJoins(poolId),
     platform.listLocks([poolId]),
@@ -351,6 +372,8 @@ export async function fetchPoolState (poolId: string, preloaded?: Pool | null, p
   ])
   if (document == null) return null
   const pool = withDisplayMeta(document, metas)
+  // A re-lock is asked for by (poolId, $ownerId); the creator is only known from the document
+  const locks = await withRelocks(platform, [pool], firstLocks)
   const validJoins = allJoins.filter(j => joinIsValid(j, pool))
   // The pool page, the member's own row and the vote weights all read the current join per identity.
   // Lock resolution below still uses `validJoins`: a lock names document ids, and it must resolve even
