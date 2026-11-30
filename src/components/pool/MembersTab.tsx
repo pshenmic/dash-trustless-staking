@@ -231,8 +231,14 @@ function LockSelector ({ state, relock = false, onCancel, onPublished }: { state
   const [selected, setSelected] = useState<string[]>(relock ? (state.lock?.joinIds ?? []) : [])
   const [confirming, setConfirming] = useState(false)
   const creatorPays = state.pool.feePayer === 'creator'
-  const [feeUtxos, setFeeUtxos] = useState<string[]>([''])
-  const [feeChangeAddress, setFeeChangeAddress] = useState('')
+  const [feeUtxos, setFeeUtxos] = useState<string[]>(
+    // A re-lock reuses the fee inputs the creator already committed — retyping them would be a trap,
+    // since the new lock would otherwise be rejected for a fee it already paid
+    relock && (state.lock?.feeInputs?.length ?? 0) > 0
+      ? state.lock!.feeInputs!.map(op => `${op.txid}:${op.vout}`)
+      : ['']
+  )
+  const [feeChangeAddress, setFeeChangeAddress] = useState(relock ? (state.lock?.feeChangeAddress ?? '') : '')
 
   const byId = new Map(state.joins.map(j => [j.id, j]))
   const chosen = selected.map(id => byId.get(id)).filter((j): j is Join => j != null)
