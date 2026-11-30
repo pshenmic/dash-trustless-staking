@@ -3,7 +3,7 @@ import { joinProblems, onchainOwnerProblems, poolTermProblems, selectionProblems
 import { finalTxProblems } from '../lib/preflight'
 import { clearDissolution, pendingDissolution } from '../lib/pendingDissolution'
 import {
-  derivePoolStatus, findPoolLock, listStatus, lockMembers, memberDocument, poolLocks, signingStage, type SigningStage
+  derivePoolStatus, findPoolLock, listStatus, lockMembers, memberDocument, poolLocks, releasedLockFor, signingStage, type SigningStage
 } from '../lib/status'
 import type {
   ChainTx, Consent, Duffs, Feedback, Funding, Join, Lock, MasternodeEntry, Network, Outpoint, Pool, PoolListStatus, PoolStatus, Prevout, Vote, VoteOutcome
@@ -64,15 +64,18 @@ async function withRelocks (platform: PlatformSource, pools: Pool[], locks: Lock
 export async function fetchPoolSummaries (platform: PlatformSource = backend.platform): Promise<PoolSummary[]> {
   const pools = await platform.listPools()
   const poolIds = pools.map(p => p.id)
-  const [firstLocks, allJoins, metas] = await Promise.all([
+  const [firstLocks, allJoins, metas, releases] = await Promise.all([
     platform.listLocks(poolIds),
     platform.listJoinsByPools(poolIds),
-    platform.listPoolMetasByPools(poolIds)
+    platform.listPoolMetasByPools(poolIds),
+    platform.listReleases != null ? platform.listReleases(poolIds) : Promise.resolve([])
   ])
   const locks = await withRelocks(platform, pools, firstLocks)
   return pools.map(document => {
     const pool = withDisplayMeta(document, metas.filter(m => m.poolId === document.id))
-    const lock = findPoolLock(pool, locks)
+    const newestLock = findPoolLock(pool, locks)
+    // A release by the pool owner withdraws that lock, so the pool reads as open again
+    const lock = releasedLockFor(pool, newestLock, releases) == null ? newestLock : null
     // A top-up is a newer join by the same identity: count only the current document per member
     const joins = latestJoins(allJoins
       .filter(j => j.poolId === pool.id)
@@ -256,6 +259,8 @@ export interface PoolState {
   lock: Lock | null
   /** Every lock the creator published, oldest first. More than one means the pool was re-locked */
   locks: Lock[]
+  /** The lock the creator withdrew with a release, if one voids the newest lock */
+  releasedLock: Lock | null
   /** Lock members in share order (only when a lock exists) */
   members: MemberState[]
   /** The creator's fee signatures, when the creator pays the registration fee */
@@ -363,10 +368,11 @@ export async function fetchOnchainShareOwners (): Promise<OnchainOwnersResult> {
 export async function fetchPoolState (poolId: string, preloaded?: Pool | null, platform: PlatformSource = backend.platform): Promise<PoolState | null> {
   if (preloaded === null) return null
   // joins, locks and height are keyed by poolId, so they don't need to wait for the pool document
-  const [document, allJoins, firstLocks, height, metas] = await Promise.all([
+  const [document, allJoins, firstLocks, releases, height, metas] = await Promise.all([
     preloaded ?? platform.getPool(poolId),
     platform.listJoins(poolId),
     platform.listLocks([poolId]),
+    platform.listReleases != null ? platform.listReleases([poolId]) : Promise.resolve([]),
     chain.getBestBlockHeight(),
     platform.listPoolMetas(poolId)
   ])
@@ -379,14 +385,19 @@ export async function fetchPoolState (poolId: string, preloaded?: Pool | null, p
   // Lock resolution below still uses `validJoins`: a lock names document ids, and it must resolve even
   // when the creator selected an older version of someone's join.
   const joins = latestJoins(validJoins)
-  const lock = findPoolLock(pool, locks)
+  // The lock stays authoritative after a member replaces their share: the pinned ids are what will
+  // register, and only a newer lock (lock_v2) changes the share table. A release by the pool owner is
+  // the one thing that withdraws it — then the pool reads as forming again and members may replace shares.
+  const newestLock = findPoolLock(pool, locks)
+  const releasedLock = releasedLockFor(pool, newestLock, releases)
+  const lock = releasedLock == null ? newestLock : null
   // The contract cannot bound these, so the terms are re-checked on every read — live only: a mock pool
   // is seeded by this app and carries placeholder keys, while these rules exist to distrust someone
   // else's document. Live is testnet-only today (createTestnetBackend).
   const termProblems = backend.mode === 'live' ? poolTermProblems(pool, 'testnet') : []
 
   const base: PoolState = {
-    pool, joins, allJoins: validJoins, lock, locks: poolLocks(pool, locks), members: [], feeFunding: null, lockProblems: termProblems, registration: null, finalTx: null,
+    pool, joins, allJoins: validJoins, lock, locks: poolLocks(pool, locks), releasedLock, members: [], feeFunding: null, lockProblems: termProblems, registration: null, finalTx: null,
     regTx: null, masternode: null, registeredHeight: null, height, status: 'NEW', dissolutionTxid: null, stage: null,
     consentCount: 0, fundingCount: 0, operatorKey: { masternode: null, otherPools: [] }, prevouts: new Map(), broadcastProblems: [], dataGaps: []
   }

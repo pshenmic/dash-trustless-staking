@@ -5,7 +5,7 @@ import { addressToKeyId, addressToScript, keyIdToAddress, scriptToAddress } from
 import { ByteReader, compactSize, concatBytes, fromHex, toHex } from '../../lib/bytes'
 import { packEntry, unpackEntries } from '../../lib/lockEntries'
 import type {
-  Consent, Feedback, Funding, Join, Lock, Message, Network, Outpoint, Pool, PoolMeta, Vote
+  Consent, Feedback, Funding, Join, Lock, Message, Network, Outpoint, Pool, PoolMeta, Release, Vote
 } from '../../lib/types'
 import { schemaHasDocument } from '../../contracts'
 import type { ContractSource, NewDocument, PlatformSource } from '../types'
@@ -100,6 +100,8 @@ export function createLivePlatform (sdk: DashPlatformSDK, contract: ContractSour
   // Same rule for lock_v2: querying a type the deployed contract does not have fails the request,
   // so the merge only happens once the update is broadcast and the flag is flipped with it
   const hasLockV2 = contract.relock === true && schemaHasDocument(contract.schema, 'lock_v2')
+  // `release` arrived in version 4; querying a type the deployed contract lacks fails the request
+  const hasRelease = contract.release === true && schemaHasDocument(contract.schema, 'release')
 
   // A re-lock is the same document shape under a different type, so one decoder serves both
   const decodeLock = (doc: RawDocument): Lock => ({
@@ -167,7 +169,12 @@ export function createLivePlatform (sdk: DashPlatformSDK, contract: ContractSour
         ...(typeof p.description === 'string' && p.description !== '' ? { description: p.description } : {}),
         ...(p.archived === true ? { archived: true } : {})
       }
-    }
+    },
+    release: (doc: RawDocument): Release => ({
+      ...base(doc),
+      poolId: asId(doc.properties.poolId),
+      lockId: asId(doc.properties.lockId)
+    })
   }
   type DocumentType = keyof typeof decoders
   type Decoded<T extends DocumentType> = ReturnType<typeof decoders[T]>
@@ -311,6 +318,10 @@ export function createLivePlatform (sdk: DashPlatformSDK, contract: ContractSour
             await queryAll('lock_v2', [['poolId', '==', poolId], ['$ownerId', '==', ownerId]], [['$createdAt', 'asc']])
         }
       : {}),
+    // `in` is a range predicate, so the orderBy has to lead with poolId (index poolId + $createdAt)
+    listReleases: async poolIds => poolIds.length === 0 || !hasRelease
+      ? []
+      : await queryAll('release', [['poolId', 'in', poolIds]], [['poolId', 'asc'], ['$createdAt', 'asc']]),
     listConsents: async lockId => await query('consent', [['lockId', '==', lockId]]),
     listFundings: async lockId => await query('funding', [['lockId', '==', lockId]]),
     listFeeFundings: async lockId => await query('feeFunding', [['lockId', '==', lockId]]),
@@ -408,6 +419,13 @@ export function createLivePlatform (sdk: DashPlatformSDK, contract: ContractSour
             if (lock.feeChangeAddress != null && lock.feeChangeAddress !== '') data.feeChangeAddress = lock.feeChangeAddress
             return await publish(identity, 'lock_v2', data)
           }
+        }
+      : {}),
+    // Withdrawing a lock so members can replace their shares; present only on a contract with the type
+    ...(hasRelease
+      ? {
+          createRelease: async (identity: string, release: NewDocument<Release>): Promise<Release> =>
+            await publish(identity, 'release', { poolId: idBytes(release.poolId), lockId: idBytes(release.lockId) })
         }
       : {}),
     createConsent: async (identity, consent) => await publish(identity, 'consent', {

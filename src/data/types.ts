@@ -1,6 +1,6 @@
 import type {
   ChainTx, Consent, Duffs, Feedback, Funding, Join, Lock, MasternodeEntry, Message, Outpoint,
-  Pool, PoolMeta, Prevout, Vote
+  Pool, PoolMeta, Prevout, Release, Vote
 } from '../lib/types'
 import type { DissolutionContext, DissolutionVerdict } from '../lib/dissolution'
 
@@ -30,6 +30,8 @@ export interface PlatformSource {
    * the type; the index needs both keys, so this cannot be batched like `listLocks`.
    */
   listPoolRelocks?: (poolId: string, ownerId: string) => Promise<Lock[]>
+  /** The creator's releases for the given pools (index poolId + $createdAt) */
+  listReleases?: (poolIds: string[]) => Promise<Release[]>
   listConsents: (lockId: string) => Promise<Consent[]>
   listFundings: (lockId: string) => Promise<Funding[]>
   /** The creator's fee signatures for a lock, when the creator pays the registration fee */
@@ -66,6 +68,8 @@ export interface PlatformSource {
   createLock: (identity: string, data: NewDocument<Lock>) => Promise<Lock>
   /** Publish a second lock (`lock_v2`); present only on a generation whose contract has the type */
   createRelock?: (identity: string, data: NewDocument<Lock>) => Promise<Lock>
+  /** Withdraw a lock so members can replace shares; present only on a contract with the type */
+  createRelease?: (identity: string, data: NewDocument<Release>) => Promise<Release>
   createConsent: (identity: string, data: NewDocument<Consent>) => Promise<Consent>
   createFunding: (identity: string, data: NewDocument<Funding>) => Promise<Funding>
   createFeeFunding: (identity: string, data: NewDocument<Funding>) => Promise<Funding>
@@ -184,6 +188,8 @@ export interface ContractSource {
    * written, but querying a type the contract does not have fails, so this flips with the deploy.
    */
   relock?: boolean
+  /** Whether the deployed contract has the  type (version 4) */
+  release?: boolean
 }
 
 export interface Backend {

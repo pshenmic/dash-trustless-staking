@@ -1,4 +1,4 @@
-import { ProgressStepBar } from 'dash-ui-kit/react'
+import { Dialog, ProgressStepBar } from 'dash-ui-kit/react'
 import { Button } from '../Button'
 import { useEffect, useState, type ReactNode } from 'react'
 import { backend } from '../../data'
@@ -95,6 +95,15 @@ function NewActions ({ state, onShowMembers }: { state: PoolState, onShowMembers
     <>
       <JoinProgress total={total} />
 
+      {state.releasedLock != null && (
+        <Notice tone='info' title='Released by the creator'>
+          The lock was withdrawn, so shares can be replaced now.
+          {role.isCreator
+            ? ' Lock again when the members are done.'
+            : ' The creator locks again when everyone is done.'}
+        </Notice>
+      )}
+
       {role.isCreator && (
         <div className='flex flex-col gap-2'>
           <Button colorScheme='brand' size='md' onClick={onShowMembers}>Select members and lock</Button>
@@ -158,6 +167,11 @@ function SigningActions ({ state, onRelock }: { state: PoolState, onRelock: () =
   const [feePrefill, setFeePrefill] = useState<string | null>(null)
   // A failed broadcast usually means a committed coin moved — keep the reason on screen with the fix
   const [broadcastError, setBroadcastError] = useState<string | null>(null)
+  // A share can be replaced while the pool is locked; it only counts once the creator locks again
+  const [replaceOpen, setReplaceOpen] = useState(false)
+  // Withdrawing the lock so members can fix their shares, before anything is broadcast
+  const [releaseOpen, setReleaseOpen] = useState(false)
+  const { ref } = useGeneration()
   const relockSupported = backend.platform.createRelock != null
   const relockable = canRelock({
     supported: relockSupported,
@@ -179,6 +193,32 @@ function SigningActions ({ state, onRelock }: { state: PoolState, onRelock: () =
     if (state.finalTx == null) throw new Error('The transaction is not complete')
     return await backend.chain.broadcastTransaction(state.finalTx.hex)
   })
+
+  // Only the pool owner may withdraw a lock — the reader drops a release by anyone else
+  const canRelease = state.lock != null && (state.regTx?.height ?? null) == null && role.isCreator &&
+    backend.platform.createRelease != null
+  const release = useWrite(async () => {
+    if (activeIdentity == null) throw new Error('Connect your identity first')
+    if (state.lock == null || backend.platform.createRelease == null) throw new Error('This contract cannot release a lock')
+    // The extension signs through a popup; if it never answers the dialog would sit on "Releasing…" forever
+    return await Promise.race([
+      backend.platform.createRelease(activeIdentity, { poolId: state.pool.id, lockId: state.lock.id }),
+      new Promise<never>((_, reject) => setTimeout(
+        () => reject(new Error('The extension did not answer. Approve the request in its popup, or check that it is unlocked, then try again.')),
+        120_000
+      ))
+    ])
+  })
+
+  const publishRelease = (): void => {
+    release.mutate(undefined, {
+      onSuccess: () => {
+        setReleaseOpen(false)
+        notify('Pool released. Members can replace their shares, then you lock again.')
+      },
+      onError: e => notify(errorMessage(e), 'error')
+    })
+  }
 
   const runBroadcast = (): void => {
     setBroadcastError(null)
@@ -305,6 +345,47 @@ function SigningActions ({ state, onRelock }: { state: PoolState, onRelock: () =
               ? ' Only the pool creator can publish a new lock.'
               : null}
         </Notice>
+      )}
+
+      {state.regTx?.height == null && role.myJoin != null && ref.canWrite && (
+        <div className='flex flex-col gap-1.5 border-t border-line/60 pt-4'>
+          <Button size='md' onClick={() => setReplaceOpen(true)}>Replace my share</Button>
+          <span className='text-small text-muted'>
+            Publishing a new share does not touch the current lock — it only makes a fresh share available for the
+            next one. The creator has to lock again for it to count.
+          </span>
+          <JoinDialog pool={state.pool} open={replaceOpen} onOpenChange={setReplaceOpen} initial={role.myJoin} />
+        </div>
+      )}
+
+      {canRelease && (
+        <div className='flex flex-col gap-1.5 border-t border-line/60 pt-4'>
+          <Button size='md' onClick={() => setReleaseOpen(true)}>Release the pool</Button>
+          <span className='text-small text-muted'>
+            Withdraws this lock so members can replace their shares. Nothing has been broadcast — you lock again when
+            they are done.
+          </span>
+
+          <Dialog
+            open={releaseOpen}
+            onOpenChange={setReleaseOpen}
+            title='Release the pool?'
+            maxWidth='md'
+            horizontalMargin={12}
+            className='!rounded-3xl dark:!border-line dark:!bg-surface'
+          >
+            <div className='flex flex-col gap-4 text-small'>
+              <p className='text-muted'>
+                The lock stops counting and the pool opens again. Members can replace their shares, then you select the
+                members and lock once more — every signature from this round becomes irrelevant, and nothing has been
+                broadcast, so no coins move.
+              </p>
+              <Button colorScheme='brand' size='md' onClick={publishRelease} disabled={release.isPending}>
+                {release.isPending ? 'Releasing…' : 'Release the pool'}
+              </Button>
+            </div>
+          </Dialog>
+        </div>
       )}
     </>
   )

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
-import { derivePoolStatus, findPoolLock, poolErrorCause, type StatusInput } from './status.js'
-import type { Lock, Pool } from './types.js'
+import { derivePoolStatus, findPoolLock, poolErrorCause, releasedLockFor, sharesForRelock, type StatusInput } from './status.js'
+import type { Join, Lock, Pool, Release } from './types.js'
 
 type Input = Omit<StatusInput, 'masternodeListHeight'> & { masternodeListHeight?: number | null }
 
@@ -169,5 +169,56 @@ describe('findPoolLock — the newest lock is the active one', () => {
 
   test('no lock reads as unlocked', () => {
     expect(findPoolLock(pool, [])).toBeNull()
+  })
+})
+
+describe('sharesForRelock — a re-lock takes each member’s newest share', () => {
+  const lock = (joinIds: string[]): Lock => ({ id: 'lock', poolId: 'pool', ownerId: 'creator', joinIds, createdAt: 100 })
+  const join = (id: string, ownerId: string): Join => ({
+    id, ownerId, poolId: 'pool', createdAt: 1, amount: 500_00000000,
+    ownerAddress: `y${id}`, refundAddress: `y${id}`, inputs: [], changeAddress: `y${id}`
+  })
+
+  test('a member who replaced their share contributes the newer document, in share order', () => {
+    const oldA = join('oldA', 'identity-a')
+    const newA = join('newA', 'identity-a')
+    const b = join('b', 'identity-b')
+    expect(sharesForRelock(lock([oldA.id, b.id]), [newA, b], [oldA, newA, b])).toEqual([newA.id, b.id])
+  })
+
+  test('a share nobody replaced keeps its pinned id', () => {
+    const a = join('a', 'identity-a')
+    expect(sharesForRelock(lock([a.id]), [a], [a])).toEqual([a.id])
+  })
+
+  test('a pinned document that is gone stays named, so the lock check reports it', () => {
+    expect(sharesForRelock(lock(['missing']), [], [])).toEqual(['missing'])
+  })
+})
+describe('releasedLockFor — only the pool owner can withdraw a lock', () => {
+  const pool = { id: 'pool', ownerId: 'creator' } as unknown as Pool
+  const lock = { id: 'lock', poolId: 'pool', ownerId: 'creator', joinIds: [], createdAt: 100 } as Lock
+  const release = (over: Partial<Release> = {}): Release => ({
+    id: 'release', ownerId: 'creator', createdAt: 200, poolId: 'pool', lockId: 'lock', ...over
+  })
+
+  test('the owner’s release voids that lock', () => {
+    expect(releasedLockFor(pool, lock, [release()])).toBe(lock)
+  })
+
+  test('a release signed by anyone else is ignored', () => {
+    expect(releasedLockFor(pool, lock, [release({ ownerId: 'stranger' })])).toBeNull()
+  })
+
+  test('a release naming another lock does not void this one', () => {
+    expect(releasedLockFor(pool, lock, [release({ lockId: 'other' })])).toBeNull()
+  })
+
+  test('a release for another pool is ignored', () => {
+    expect(releasedLockFor(pool, lock, [release({ poolId: 'other' })])).toBeNull()
+  })
+
+  test('without a lock there is nothing to release', () => {
+    expect(releasedLockFor(pool, null, [release()])).toBeNull()
   })
 })

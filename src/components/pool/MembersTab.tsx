@@ -15,6 +15,7 @@ import { useNetwork } from '../../lib/network'
 import { canRelock } from '../../lib/relock'
 import { onchainOwnerProblems, rewardSharePercent, selectionProblems, shareOwnerConflicts, shareProblems } from '../../lib/rules'
 import { useSettings } from '../../lib/settings'
+import { sharesForRelock } from '../../lib/status'
 import type { Join, Outpoint, Prevout } from '../../lib/types'
 import { useWallet } from '../../wallet/WalletContext'
 import { Dash, FillBar, IdentityChip, YouTag } from '../bits'
@@ -45,7 +46,8 @@ export function MembersTab ({ state }: { state: PoolState }): ReactNode {
   }, [params])
 
   if (state.lock == null) {
-    return role.isCreator ? <LockSelector state={state} /> : <JoinList state={state} />
+    // Any lock at all means the next publish has to be a `lock_v2`
+    return role.isCreator ? <LockSelector state={state} relock={state.locks.length > 0} /> : <JoinList state={state} />
   }
   if (relocking) return <LockSelector state={state} relock onCancel={stopRelocking} onPublished={stopRelocking} />
   return <LockedMembers state={state} onRelock={poolCanRelock(state, role.isCreator) ? () => setRelocking(true) : undefined} />
@@ -227,18 +229,21 @@ function LockSelector ({ state, relock = false, onCancel, onPublished }: { state
   const { ref } = useGeneration()
   const { network } = useNetwork()
   const { notify } = useToast()
-  // A re-lock starts from the current selection so the creator only swaps what they have to
-  const [selected, setSelected] = useState<string[]>(relock ? (state.lock?.joinIds ?? []) : [])
+  // The lock to start from; a re-lock supersedes it, and a released lock still seeds the selection
+  const previous = state.lock ?? state.releasedLock
+  const [selected, setSelected] = useState<string[]>(relock && previous != null
+    ? sharesForRelock(previous, state.joins, state.allJoins)
+    : [])
   const [confirming, setConfirming] = useState(false)
   const creatorPays = state.pool.feePayer === 'creator'
   const [feeUtxos, setFeeUtxos] = useState<string[]>(
     // A re-lock reuses the fee inputs the creator already committed — retyping them would be a trap,
     // since the new lock would otherwise be rejected for a fee it already paid
-    relock && (state.lock?.feeInputs?.length ?? 0) > 0
-      ? state.lock!.feeInputs!.map(op => `${op.txid}:${op.vout}`)
+    relock && (previous?.feeInputs?.length ?? 0) > 0
+      ? previous!.feeInputs!.map(op => `${op.txid}:${op.vout}`)
       : ['']
   )
-  const [feeChangeAddress, setFeeChangeAddress] = useState(relock ? (state.lock?.feeChangeAddress ?? '') : '')
+  const [feeChangeAddress, setFeeChangeAddress] = useState(relock ? (previous?.feeChangeAddress ?? '') : '')
 
   const byId = new Map(state.joins.map(j => [j.id, j]))
   const chosen = selected.map(id => byId.get(id)).filter((j): j is Join => j != null)
@@ -440,7 +445,7 @@ function LockSelector ({ state, relock = false, onCancel, onPublished }: { state
 
       {relock && (
         <Notice tone='warning' title='Re-locking replaces the current selection'>
-          A new lock supersedes the one published {relativeTime(state.lock?.createdAt ?? 0)}. Every member signs
+          A new lock supersedes the one published {relativeTime(previous?.createdAt ?? 0)}. Every member signs
           consent and funding again — the current lock and its signatures stay on chain but stop counting. Nothing
           has been broadcast, so no coins move.
         </Notice>

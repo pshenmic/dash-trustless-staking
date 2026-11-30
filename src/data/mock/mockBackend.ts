@@ -169,6 +169,11 @@ const platform: PlatformSource = {
     const ids = new Set(poolIds)
     return state.locks.filter(l => ids.has(l.poolId))
   },
+  async listReleases (poolIds) {
+    await latency()
+    const ids = new Set(poolIds)
+    return state.releases.filter(r => ids.has(r.poolId))
+  },
   async listConsents (lockId) {
     await latency()
     return state.consents.filter(c => c.lockId === lockId)
@@ -253,6 +258,10 @@ const platform: PlatformSource = {
   async createRelock (identity, data) {
     await latency()
     return create(state.locks, identity, data)
+  },
+  async createRelease (identity, data) {
+    await latency()
+    return create(state.releases, identity, data)
   },
   async createConsent (identity, data) {
     await latency()

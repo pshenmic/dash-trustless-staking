@@ -786,5 +786,51 @@
       }
     ],
     "additionalProperties": false
+  },
+  "release": {
+    "type": "object",
+    "documentsMutable": false,
+    "canBeDeleted": false,
+    "description": "The pool creator withdrawing a lock before it registers, so members can replace their shares. Only a release whose $ownerId is the pool owner counts.",
+    "properties": {
+      "poolId": {
+        "type": "array",
+        "byteArray": true,
+        "minItems": 32,
+        "maxItems": 32,
+        "contentMediaType": "application/x.dash.dpp.identifier",
+        "position": 0,
+        "description": "Pool document ID"
+      },
+      "lockId": {
+        "type": "array",
+        "byteArray": true,
+        "minItems": 32,
+        "maxItems": 32,
+        "contentMediaType": "application/x.dash.dpp.identifier",
+        "position": 1,
+        "description": "Lock document ID this release voids"
+      }
+    },
+    "required": [
+      "poolId",
+      "lockId",
+      "$createdAt"
+    ],
+    "indices": [
+      {
+        "name": "poolCreatedAt",
+        "properties": [
+          {
+            "poolId": "asc"
+          },
+          {
+            "$createdAt": "asc"
+          }
+        ],
+        "unique": false
+      }
+    ],
+    "additionalProperties": false
   }
 }

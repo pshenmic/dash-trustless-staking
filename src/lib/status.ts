@@ -1,6 +1,6 @@
 import { REGISTRATION_GRACE_BLOCKS } from './consensus'
 import { compareDocumentIds } from './documentId'
-import type { ChainTx, Consent, Funding, Join, Lock, MasternodeEntry, Pool, PoolListStatus, PoolStatus } from './types'
+import type { ChainTx, Consent, Funding, Join, Lock, MasternodeEntry, Pool, PoolListStatus, PoolStatus, Release } from './types'
 
 /*
  * Pool status is never stored; every client derives it (DESIGN.md §9).
@@ -30,6 +30,34 @@ export function poolLocks (pool: Pool, locks: Lock[]): Lock[] {
 /** The active lock: the newest one, ties by document id, so two honest readers never disagree. */
 export function findPoolLock (pool: Pool, locks: Lock[]): Lock | null {
   return poolLocks(pool, locks).at(-1) ?? null
+}
+
+/**
+ * A lock's share ids with each one swapped for that member's newest join, in the same share order.
+ *
+ * A lock pins document ids, so a member who replaced their share — fresh UTXOs because the committed ones
+ * moved, a fixed refund address — would otherwise stay pinned to the document the roster no longer shows.
+ * A re-lock takes the shares as they are now; the current lock itself is untouched until it is superseded.
+ */
+export function sharesForRelock (lock: Lock, joins: Join[], allJoins: Join[]): string[] {
+  return lock.joinIds.map(id => {
+    const pinned = allJoins.find(j => j.id === id)
+    if (pinned == null) return id
+    return joins.find(j => j.ownerId === pinned.ownerId)?.id ?? id
+  })
+}
+
+/**
+ * The lock a pool owner has withdrawn, or null when it still counts.
+ *
+ * A release only counts when it names this pool and this lock **and was signed by the pool's own owner** —
+ * the contract cannot express "only the creator", so anyone may publish a `release` document, and a
+ * stranger's must never unlock someone else's pool.
+ */
+export function releasedLockFor (pool: Pool, lock: Lock | null, releases: Release[]): Lock | null {
+  if (lock == null) return null
+  const released = releases.some(r => r.poolId === pool.id && r.ownerId === pool.ownerId && r.lockId === lock.id)
+  return released ? lock : null
 }
 
 export function listStatus (lock: Lock | null): PoolListStatus {

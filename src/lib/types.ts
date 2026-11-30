@@ -99,6 +99,16 @@ export interface Lock extends BaseDocument {
   entries?: Array<LockEntry | null>
 }
 
+/**
+ * The pool creator withdrawing a lock before it registers, so members can replace their shares and the
+ * creator can lock again. Only a release signed by the pool's own owner, naming that pool's lock, counts.
+ */
+export interface Release extends BaseDocument {
+  poolId: string
+  /** The lock this release voids */
+  lockId: string
+}
+
 export interface Consent extends BaseDocument {
   lockId: string
   /** 65-byte compact signature, base64 */

@@ -1,4 +1,4 @@
-import type { Consent, Feedback, Funding, Join, Lock, Message, Pool, PoolMeta, Vote } from '../../lib/types'
+import type { Consent, Feedback, Funding, Join, Lock, Message, Pool, PoolMeta, Release, Vote } from '../../lib/types'
 import { randomBase58, seededRandom } from './mockHash'
 
 export interface MockChainState {
@@ -17,6 +17,7 @@ export interface MockState {
   pools: Pool[]
   joins: Join[]
   locks: Lock[]
+  releases: Release[]
   consents: Consent[]
   fundings: Funding[]
   feeFundings: Funding[]
@@ -48,6 +49,7 @@ export function createFixtures (now = Date.now()): MockState {
     pools: [],
     joins: [],
     locks: [],
+    releases: [],
     consents: [],
     fundings: [],
     feeFundings: [],
