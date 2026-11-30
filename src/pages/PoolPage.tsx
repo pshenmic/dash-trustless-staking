@@ -47,7 +47,10 @@ export function PoolPage (): ReactNode {
   const [editDetailsOpen, setEditDetailsOpen] = useState(false)
   const role = state == null ? null : poolRole(state, activeIdentity)
   const myMember = role?.myMember ?? null
-  const signingFocus = state != null && role != null && hasSigningTask(state, role)
+  // A re-lock request outranks the focused signing layout: it opens the members tab, which that layout
+  // replaces with the action panel — the button would otherwise change the URL and nothing else
+  const relockRequested = params.get('relock') === '1'
+  const signingFocus = state != null && role != null && hasSigningTask(state, role) && !relockRequested
   const memberTotal = state == null ? 0 : (state.lock == null ? state.joins.length : state.members.length)
   // Freeze the diff at arrival: a signature that lands while the page is open is visible live in the
   // feed and the status badge, and must not make a "since your last visit" banner appear 20 s later.
