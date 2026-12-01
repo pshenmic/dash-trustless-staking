@@ -89,7 +89,13 @@ function NewActions ({ state, onShowMembers }: { state: PoolState, onShowMembers
   const scriptNetwork = backend.mode === 'live' ? network : undefined
   const myProblems = role.myJoin == null
     ? []
-    : shareProblems(state.pool, state.joins, scriptNetwork, onchain.data?.ok === true ? onchain.data.owners : new Map()).get(role.myJoin.id) ?? []
+    : shareProblems(
+      state.pool,
+      state.joins,
+      scriptNetwork,
+      onchain.data?.ok === true ? onchain.data.owners : new Map(),
+      state.regTx?.txid ?? state.finalTx?.txid
+    ).get(role.myJoin.id) ?? []
 
   return (
     <>

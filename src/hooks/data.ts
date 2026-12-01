@@ -4,7 +4,9 @@ import {
   fetchCreatorProfile, fetchHomeStats, fetchMyActivity, fetchOnchainShareOwners, fetchPoolState, fetchPoolSummaries, fetchProposalSentiment, fetchGovernanceStats, fetchStatsSource,
   type ActionKind, type CreatorProfile, type OnchainOwnersResult, type PoolState, type PoolSummary, type ProposalSentiment, type StatsSource
 } from '../data/queries'
+import { fetchStakerBenchmark, fetchStakerProfile, type StakerProfile } from '../data/staker'
 import type { GovernanceStats } from '../lib/governanceStats'
+import type { Benchmark } from '../lib/economics'
 import type { HostingOptions } from '../data/types'
 import type { Feedback, Join, Message, Pool, PoolMeta, Vote } from '../lib/types'
 import type { HomeStats } from '../lib/homeStats'
@@ -23,6 +25,30 @@ export function usePoolSummaries (): UseQueryResult<PoolSummary[]> {
     queryKey: ['pools', ref.slug],
     queryFn: async () => await fetchPoolSummaries(platformFor(ref)),
     refetchInterval: 30_000
+  })
+}
+
+/**
+ * One identity's shares across both generations, with what the chain has paid them. The earnings half
+ * is an optional index read, so the answer says whether it was available rather than assuming zero.
+ */
+export function useStakerProfile (identityId: string): UseQueryResult<StakerProfile> {
+  return useQuery({
+    queryKey: ['staker', identityId],
+    queryFn: async () => await fetchStakerProfile(identityId),
+    staleTime: 60_000,
+    enabled: identityId !== ''
+  })
+}
+
+/** The network yardstick, fetched after the page has its own numbers, and only for a staker that earns */
+export function useStakerBenchmark (enabled: boolean): UseQueryResult<Benchmark | null> {
+  return useQuery({
+    queryKey: ['staker-benchmark'],
+    queryFn: fetchStakerBenchmark,
+    staleTime: 10 * 60_000,
+    enabled,
+    retry: false
   })
 }
 

@@ -240,6 +240,14 @@ describe('shareProblems', () => {
     expect(problems.has('2')).toBe(false)
   })
 
+  test('a registered pool is not in conflict with itself', () => {
+    // Once the pool's own registration is mined, its shares' keys appear in the list under it
+    const owners = new Map([['yOwner1', 'ownProtx'], ['yOwner2', 'otherProtx']])
+    const problems = shareProblems(base, [share('1'), share('2')], undefined, owners, 'ownProtx')
+    expect(problems.has('1')).toBe(false)
+    expect(problems.get('2')).toContain('Owner address already belongs to a registered masternode')
+  })
+
   test('the same identity twice and the same UTXO twice are both named', () => {
     const problems = shareProblems(base, [
       share('1', { ownerId: 'same', inputs: [{ txid: 'a'.repeat(64), vout: 0 }] }),

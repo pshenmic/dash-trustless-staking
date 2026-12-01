@@ -340,13 +340,17 @@ export function shareOwnerConflicts (
  * Shares whose owner key is already a live masternode's `keyIDOwner`. Core keeps share owner keys in
  * the same unique namespace, so the registration is rejected with bad-protx-dup-key.
  *
+ * `ownProTxHash` is the pool's own registration: once it is mined its shares' keys ARE in the list
+ * under it, and that is not a conflict with anybody.
+ *
  * The set comes from an optional index: a caller that cannot reach it must pass null and skip the
  * check entirely, because an empty map would say "nothing is taken" and hide the rule.
  */
-export function onchainOwnerProblems (joins: Join[], owners: Map<string, string>): string[] {
+export function onchainOwnerProblems (joins: Join[], owners: Map<string, string>, ownProTxHash?: string): string[] {
   return joins.flatMap((join, i) => {
     const proTxHash = owners.get(join.ownerAddress)
     if (proTxHash == null) return []
+    if (ownProTxHash != null && proTxHash === ownProTxHash) return []
     return [
       `Share ${i + 1} uses ${join.ownerAddress}, already the owner key of masternode ${proTxHash.slice(0, 8)}…, so the network will reject this registration`
     ]
@@ -418,13 +422,15 @@ export function previewUnilateralDissolve (
 /**
  * The lock's rules, charged to the shares that break them. `selectionProblems` answers "can this set
  * lock?", which is what gates the button; this answers "which member is wrong, and why", so the roster
- * can point at the culprit. `onchainOwners` is the live owner-address → proTxHash map, empty when unknown.
+ * can point at the culprit. `onchainOwners` is the live owner-address → proTxHash map, empty when
+ * unknown; `ownProTxHash` is the pool's own registration, whose keys are not a conflict.
  */
 export function shareProblems (
   pool: Pool,
   joins: Join[],
   network?: 'testnet' | 'mainnet',
-  onchainOwners: ReadonlyMap<string, string> = new Map()
+  onchainOwners: ReadonlyMap<string, string> = new Map(),
+  ownProTxHash?: string
 ): Map<string, string[]> {
   const found = new Map<string, Set<string>>()
   const add = (id: string, message: string): void => {
@@ -444,7 +450,8 @@ export function shareProblems (
   for (const join of joins) {
     for (const problem of joinProblems(join, pool, network)) add(join.id, problem)
     if (join.ownerAddress === pool.votingAddress) add(join.id, 'Owner address is the pool voting address')
-    if (onchainOwners.has(join.ownerAddress)) add(join.id, 'Owner address already belongs to a registered masternode')
+    const onchainOwner = onchainOwners.get(join.ownerAddress)
+    if (onchainOwner != null && onchainOwner !== ownProTxHash) add(join.id, 'Owner address already belongs to a registered masternode')
     collect(owners, join.ownerAddress, join.id)
     collect(refunds, join.refundAddress, join.id)
     collect(identities, join.ownerId, join.id)

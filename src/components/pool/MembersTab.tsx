@@ -161,8 +161,15 @@ function useShareProblems (state: PoolState, joins: Join[]): { problems: Map<str
   // The mock backend seeds placeholder addresses that cannot decode, so script rules only run on live data
   const scriptNetwork = backend.mode === 'live' ? network : undefined
   const problems = useMemo(
-    () => shareProblems(state.pool, joins, scriptNetwork, onchain.data?.ok === true ? onchain.data.owners : new Map()),
-    [state.pool, joins, scriptNetwork, onchain.data]
+    () => shareProblems(
+      state.pool,
+      joins,
+      scriptNetwork,
+      onchain.data?.ok === true ? onchain.data.owners : new Map(),
+      // A registered pool's own share keys are in the masternode list under its registration
+      state.regTx?.txid ?? state.finalTx?.txid
+    ),
+    [state.pool, joins, scriptNetwork, onchain.data, state.regTx, state.finalTx]
   )
   const unavailable = onchain.data == null || onchain.data.ok
     ? null
@@ -215,7 +222,17 @@ function MemberIdentity ({ id, active }: { id: string, active: boolean }): React
   const label = username ?? id
   return (
     <span className='flex min-w-0 flex-wrap items-center gap-1.5'>
-      <span className={username == null ? 'font-mono text-small break-all' : 'text-small font-bold'} title={id}>{label}</span>
+      {/* The name is the link: the staker page is where an identity's shares and payouts live */}
+      <Link
+        to={`/stakers/${id}`}
+        className={cn(
+          'min-w-0 hover:text-brand-ink hover:underline',
+          username == null ? 'font-mono text-small break-all' : 'text-small font-bold'
+        )}
+        title={id}
+      >
+        {label}
+      </Link>
       <CopyButton text={label} aria-label={username == null ? 'Copy identity id' : 'Copy username'} />
       {active && <YouTag />}
     </span>

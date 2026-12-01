@@ -14,6 +14,8 @@ export interface DashscanOutput {
 export interface DashscanAddressTx {
   type: string
   timestamp: string
+  /** COINBASE rows carry the height the payout was mined at */
+  blockHeight?: number
   vOut?: DashscanOutput[]
 }
 

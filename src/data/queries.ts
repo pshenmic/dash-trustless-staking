@@ -426,9 +426,9 @@ export async function fetchPoolState (poolId: string, preloaded?: Pool | null, p
     // Optional: a failed read skips the check and only marks the page as incomplete
     present.length > 0 ? fetchOnchainShareOwners() : Promise.resolve(null)
   ])
-  if (onchain?.ok === true) lockProblems.push(...onchainOwnerProblems(present, onchain.owners))
-  // Say which layer was missing: our own list still arriving is not a gap, and a list that never
-  // arrives is still not the provider being down
+  // The owner-key check has to wait for `finalTx`: a pool that already registered owns its own
+  // shares' keys in the masternode list, and only its registration txid tells that apart from a
+  // genuine conflict with someone else's node.
   const dataGaps = backend.mode === 'live' && onchain != null && !onchain.ok && onchain.reason !== 'loading'
     ? [onchain.reason === 'list'
         ? 'The masternode list never finished syncing, so share owner keys were not checked.'
@@ -473,21 +473,26 @@ export async function fetchPoolState (poolId: string, preloaded?: Pool | null, p
   let registeredHeight: number | null = null
   let masternodeListHeight: number | null = null
   let broadcastProblems: string[] = []
-  if (allFunded && lockProblems.length === 0 && registration != null) {
+  if (allFunded && registration != null) {
     finalTx = txBuilder.combine(
       registration,
       members.map(m => m.consent?.signature ?? ''),
       members.map(m => m.funding?.scriptSigs ?? []),
       feeFunding?.scriptSigs ?? []
     )
-    // Nothing is broadcast that has not been re-checked against the final bytes
-    broadcastProblems = finalTxProblems(
-      { hex: finalTx.hex, collateralIndex: registration.collateralIndex },
-      present,
-      inputValues,
-      feeInputs,
-      pool.fee
-    )
+    // Its own registration is not a conflict: skip this pool's keys in the masternode list
+    if (onchain?.ok === true) lockProblems.push(...onchainOwnerProblems(present, onchain.owners, finalTx.txid))
+    // Nothing is broadcast that has not been re-checked against the final bytes, and a pool that
+    // already carries a lock problem is not offered a broadcast verdict it cannot act on
+    broadcastProblems = lockProblems.length === 0
+      ? finalTxProblems(
+        { hex: finalTx.hex, collateralIndex: registration.collateralIndex },
+        present,
+        inputValues,
+        feeInputs,
+        pool.fee
+      )
+      : []
     regTx = await chain.getTransaction(finalTx.txid)
     if (regTx?.height != null) {
       ;[masternode, registeredHeight, masternodeListHeight] = await Promise.all([
@@ -496,6 +501,9 @@ export async function fetchPoolState (poolId: string, preloaded?: Pool | null, p
         chain.getMasternodeListHeight()
       ])
     }
+  } else if (onchain?.ok === true) {
+    // No final transaction yet, so there is no own registration to exclude
+    lockProblems.push(...onchainOwnerProblems(present, onchain.owners))
   }
 
   const dissolutionTxid = pendingDissolution(pool.id)

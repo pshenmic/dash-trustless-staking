@@ -12,6 +12,7 @@ import { NotFoundPage } from './pages/NotFoundPage'
 import { PoolPage } from './pages/PoolPage'
 import { PoolsPage } from './pages/PoolsPage'
 import { SettingsPage } from './pages/SettingsPage'
+import { StakerPage } from './pages/StakerPage'
 import { StatsPage } from './pages/StatsPage'
 
 /*
@@ -33,6 +34,7 @@ export const router = createHashRouter([
       // The dashboard was called /me before it became the profile page; old links keep working
       { path: '/me', element: <Navigate to='/profile' replace /> },
       { path: '/creators/:identityId', element: <CreatorPage /> },
+      { path: '/stakers/:identityId', element: <StakerPage /> },
       { path: '/chat', element: <ChatPage /> },
       { path: '/governance', element: <GovernancePage /> },
       { path: '/stats', element: <StatsPage /> },

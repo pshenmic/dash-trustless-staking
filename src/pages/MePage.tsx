@@ -228,6 +228,7 @@ function ProfileCard ({ identity }: { identity: string }): ReactNode {
           <IdentifierValue value={identity} label='identity ID' />
         </div>
         <div className='flex flex-wrap gap-2'>
+          <Link to={`/stakers/${identity}`}><Button size='sm'>Public staker page</Button></Link>
           <Link to='/settings'><Button size='sm'>Settings</Button></Link>
           <Button size='sm' colorScheme='lightBlue' onClick={logout}>Log out</Button>
         </div>

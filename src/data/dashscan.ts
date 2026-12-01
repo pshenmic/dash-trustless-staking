@@ -63,10 +63,13 @@ export async function fetchDashscanSnapshot (host: string): Promise<DashscanSnap
 }
 
 /**
- * An address's transactions, walking backwards from the newest page until the page's oldest entry is
- * older than `since`. Ascending list, so the newest rows are the last page.
+ * An address's transactions, walking backwards from the newest page until the page's oldest payout is
+ * older than `sinceHeight`. Ascending list, so the newest rows are the last page.
+ *
+ * A height rather than a timestamp: the caller is asking "since this share existed", and a reused
+ * address must not hand back payouts from before its pool registered.
  */
-export async function fetchAddressTransactions (host: string, address: string, since: number, maxPages = 2): Promise<DashscanAddressTx[]> {
+export async function fetchAddressTransactions (host: string, address: string, sinceHeight: number, maxPages = 4): Promise<DashscanAddressTx[]> {
   const path = `/address/${encodeURIComponent(address)}/transactions`
   const first = await getJson<Page<DashscanAddressTx>>(`${host}${path}?limit=1`)
   const total = first.pagination?.total ?? 0
@@ -77,14 +80,43 @@ export async function fetchAddressTransactions (host: string, address: string, s
   for (let i = 0; i < maxPages && page >= 1; i++, page--) {
     const chunk = await getJson<Page<DashscanAddressTx>>(`${host}${path}?limit=${PAGE_SIZE}&page=${page}`)
     collected.push(...chunk.resultSet)
-    let oldest = Infinity
-    for (const tx of chunk.resultSet) {
-      const at = Date.parse(tx.timestamp)
-      if (!Number.isNaN(at) && at < oldest) oldest = at
-    }
-    if (oldest < since) break
+    const heights = chunk.resultSet.map(tx => tx.blockHeight).filter((h): h is number => typeof h === 'number')
+    if (heights.length === 0 || Math.min(...heights) < sinceHeight) break
   }
   return collected
+}
+
+/** A masternode row's payee, as the benchmark sample needs it — nothing else is read */
+export interface MasternodePayeeRow {
+  proTxHash: string
+  /** Comma-separated when several nodes pay one address */
+  payee: string
+  /** ENABLED or POSE_BANNED: a banned node is not paid, so it cannot set the median */
+  status: string
+}
+
+let payeeRows: { at: number, rows: MasternodePayeeRow[] | null } | null = null
+const PAYEE_TTL_MS = 10 * 60_000
+
+/**
+ * Every registered masternode's payee address. Null when the index is unreachable, and the caller
+ * must then drop the benchmark instead of inventing one.
+ */
+export async function fetchMasternodePayeeRows (host: string): Promise<MasternodePayeeRow[] | null> {
+  if (payeeRows != null && Date.now() - payeeRows.at < PAYEE_TTL_MS) return payeeRows.rows
+  let rows: MasternodePayeeRow[] | null = null
+  try {
+    const page = await getJson<Page<{ proTxHash?: string, payee?: string, status?: string }>>(`${host}/masternodes`)
+    rows = page.resultSet.map(row => ({
+      proTxHash: String(row.proTxHash ?? ''),
+      payee: String(row.payee ?? ''),
+      status: String(row.status ?? '')
+    }))
+  } catch {
+    rows = null
+  }
+  payeeRows = { at: Date.now(), rows }
+  return rows
 }
 
 /** One masternode's owner keys: `keyIDOwner` for a plain node, every share's `keyIDOwner` for a shared one */
