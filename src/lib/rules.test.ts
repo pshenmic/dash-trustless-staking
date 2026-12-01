@@ -3,7 +3,7 @@ import { encodeAddress } from './address'
 import { DUFFS_PER_DASH } from './consensus'
 import {
   entryFeeProblems, joinProblems, payoutScriptProblems, selectionProblems, onchainOwnerProblems,
-  poolTermProblems, shareOwnerConflicts, shareProblems, validatePoolTerms
+  poolTermProblems, shareOwnerConflicts, shareProblems, spentProblems, validatePoolTerms
 } from './rules'
 import type { Join, Pool } from './types'
 
@@ -248,6 +248,15 @@ describe('shareProblems', () => {
     expect(problems.get('2')).toContain('Owner address already belongs to a registered masternode')
   })
 
+  test('a spend by the pool own registration is not a finding', () => {
+    // The registration consumes every committed coin into the collateral output
+    const spent = new Map([['1'.padEnd(64, '0') + ':0', { txid: 'ownRegistration', height: 1_602_073, at: 0 }]])
+    const ignored = shareProblems(base, [share('1')], undefined, new Map(), 'ownRegistration', spent)
+    expect(ignored.has('1')).toBe(false)
+    const reported = shareProblems(base, [share('1')], undefined, new Map(), 'otherProtx', spent)
+    expect(reported.get('1')?.some(message => message.startsWith('Committed coin 1000'))).toBe(true)
+  })
+
   test('the same identity twice and the same UTXO twice are both named', () => {
     const problems = shareProblems(base, [
       share('1', { ownerId: 'same', inputs: [{ txid: 'a'.repeat(64), vout: 0 }] }),
@@ -256,5 +265,22 @@ describe('shareProblems', () => {
     expect(problems.get('1')).toContain('This identity has another share in the pool')
     expect(problems.get('2')).toContain('This identity has another share in the pool')
     expect(problems.get('1')).toContain('A UTXO is committed by another member too')
+  })
+})
+
+describe('spentProblems', () => {
+  const committed: Join[] = [{
+    id: 'join-1', ownerId: 'A', createdAt: 0, poolId: 'pool', amount: 500 * DUFFS_PER_DASH,
+    ownerAddress: 'yOwner1', refundAddress: 'yRefund1', changeAddress: 'yChange1',
+    inputs: [{ txid: 'a'.repeat(64), vout: 0 }]
+  } as Join]
+  const spent = new Map([['a'.repeat(64) + ':0', { txid: 'b'.repeat(64), height: 1_602_073, at: 0 }]])
+
+  test('reports a coin another transaction consumed', () => {
+    expect(spentProblems(committed, spent)).toHaveLength(1)
+  })
+
+  test('silences the pool own registration, which spent the coin on purpose', () => {
+    expect(spentProblems(committed, spent, 'b'.repeat(64))).toEqual([])
   })
 })

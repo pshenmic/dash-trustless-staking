@@ -17,6 +17,7 @@ export function PoolCard ({ summary, seen, hidden = false, onToggleHidden }: {
   onToggleHidden?: () => void
 }): ReactNode {
   const { pool, listStatus, joinCount, joinedTotal } = summary
+  // A registered pool is running, not merely locked — the grid's own word for it
   const open = listStatus === 'NEW'
   const { base } = useGeneration()
   const changed = useChangedSince(seen, summary)
@@ -49,7 +50,7 @@ export function PoolCard ({ summary, seen, hidden = false, onToggleHidden }: {
               </span>
             </div>
           </div>
-          <StatusBadge status={listStatus} size='sm' dot={false} />
+          <StatusBadge status={summary.running ? 'RUNNING' : listStatus} size='sm' dot={false} />
         </div>
 
         <div className='mt-5'>

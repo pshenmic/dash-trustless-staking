@@ -38,7 +38,8 @@ function summary (overrides: {
     joinCount: 1,
     joinedTotal: overrides.joinedTotal ?? 0,
     updatedAt: overrides.updatedAt ?? overrides.createdAt + 60_000,
-    ownerAddresses: []
+    ownerAddresses: [],
+    running: false
   }
 }
 

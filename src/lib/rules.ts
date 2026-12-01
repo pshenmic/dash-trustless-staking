@@ -418,10 +418,11 @@ export function previewUnilateralDissolve (
  * mined — the node rejects the registration — and no document can reveal it, so this is the only
  * early warning there is. An empty map is not proof the coins are still there.
  */
-export function spentProblems (joins: Join[], spent: ReadonlyMap<string, Spend>): string[] {
+export function spentProblems (joins: Join[], spent: ReadonlyMap<string, Spend>, ownTxid?: string): string[] {
   return joins.flatMap((join, i) => join.inputs.flatMap(outpoint => {
     const spend = spent.get(`${outpoint.txid}:${outpoint.vout}`)
-    if (spend == null) return []
+    // The registration spends every committed coin into the collateral output — its own txid is not a loss
+    if (spend == null || (ownTxid != null && spend.txid === ownTxid)) return []
     return [
       `Share ${i + 1}'s committed coin ${outpoint.txid}:${outpoint.vout} was spent in ${spend.txid}, so this registration cannot be mined`
     ]
@@ -465,7 +466,8 @@ export function shareProblems (
     if (onchainOwner != null && onchainOwner !== ownProTxHash) add(join.id, 'Owner address already belongs to a registered masternode')
     for (const outpoint of join.inputs) {
       const spend = spent.get(`${outpoint.txid}:${outpoint.vout}`)
-      if (spend != null) {
+      // The pool's own registration consumed the coin on purpose — that is the pool working, not failing
+      if (spend != null && spend.txid !== ownProTxHash) {
         add(join.id, `Committed coin ${outpoint.txid}:${outpoint.vout} was spent in ${spend.txid}`)
       }
     }

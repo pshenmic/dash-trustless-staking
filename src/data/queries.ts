@@ -44,6 +44,8 @@ export interface PoolSummary {
   ownerAddresses: string[]
   /** The newest document this pool owns: its creation, a share, a lock, a release or a metadata edit */
   updatedAt: number
+  /** Its registration is a live masternode in the chainlocked list — the grid says "Running", not "Locked" */
+  running: boolean
 }
 
 /**
@@ -75,7 +77,7 @@ export async function fetchPoolSummaries (platform: PlatformSource = backend.pla
     platform.listReleases != null ? platform.listReleases(poolIds) : Promise.resolve([])
   ])
   const locks = await withRelocks(platform, pools, firstLocks)
-  return pools.map(document => {
+  const summaries = pools.map(document => {
     const pool = withDisplayMeta(document, metas.filter(m => m.poolId === document.id))
     const newestLock = findPoolLock(pool, locks)
     // A release by the pool owner withdraws that lock, so the pool reads as open again
@@ -102,9 +104,37 @@ export async function fetchPoolSummaries (platform: PlatformSource = backend.pla
       joinCount: counted.length,
       joinedTotal: counted.reduce((s, j) => s + j.amount, 0),
       ownerAddresses: [...new Set(counted.map(j => j.ownerAddress))],
-      updatedAt
+      updatedAt,
+      running: false
     }
   })
+  return withRunning(summaries)
+}
+
+/** A node's owner set is exactly its shares' owner keys, so a registered pool can be matched without a tx rebuild */
+function ownerSignature (addresses: string[]): string {
+  return [...addresses].map(address => address.toLowerCase()).sort().join(',')
+}
+
+/**
+ * Mark pools whose registration is live. One Dashscan list and an in-memory masternode lookup — no
+ * per-pool reads; an unreachable index or a list that has not synced leaves every pool "Locked".
+ */
+async function withRunning (summaries: PoolSummary[]): Promise<PoolSummary[]> {
+  const locked = summaries.filter(summary => summary.lock != null)
+  if (locked.length === 0 || backend.mode !== 'live') return summaries
+
+  const rows = await fetchMasternodeOwnerRows(dashscanHost('testnet'))
+  if (rows == null) return summaries
+  const byOwners = new Map(rows.map(row => [ownerSignature(row.owners), row.proTxHash]))
+
+  return await Promise.all(summaries.map(async summary => {
+    if (summary.lock == null) return summary
+    const proTxHash = byOwners.get(ownerSignature(summary.ownerAddresses))
+    if (proTxHash == null) return summary
+    const entry = await chain.getMasternode(proTxHash)
+    return { ...summary, running: entry?.isValid === true }
+  }))
 }
 
 /**
@@ -469,11 +499,7 @@ export async function fetchPoolState (poolId: string, preloaded?: Pool | null, p
   // A spent committed coin is invisible to DAPI, so the address index is the only early warning.
   // A failed read is a gap, never a clean bill of health.
   const spentInputs = await spentFromPrevouts(prevouts)
-  if (spentInputs == null) {
-    dataGaps.push('Dashscan could not be read, so spent coins were not checked.')
-  } else {
-    lockProblems.push(...spentProblems(present, spentInputs))
-  }
+  if (spentInputs == null) dataGaps.push('Dashscan could not be read, so spent coins were not checked.')
 
   // A lock that selected no valid join has no shared ProRegTx to build; consentHash() is only defined
   // for one, so leave the registration absent and let lockProblems explain the state.
@@ -545,6 +571,10 @@ export async function fetchPoolState (poolId: string, preloaded?: Pool | null, p
     // No final transaction yet, so there is no own registration to exclude
     lockProblems.push(...onchainOwnerProblems(present, onchain.owners))
   }
+
+  // Judged after `finalTx`: a registered pool's own transaction is what spent the committed coins, and
+  // that spend is the registration working, not a member moving a coin
+  if (spentInputs != null) lockProblems.push(...spentProblems(present, spentInputs, finalTx?.txid))
 
   const dissolutionTxid = pendingDissolution(pool.id)
   const blocked = lockProblems.length > 0 || broadcastProblems.length > 0

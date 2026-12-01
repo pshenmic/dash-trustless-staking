@@ -13,6 +13,8 @@ import { formatDash, relativeTime } from '../../lib/format'
 import { joinHistory } from '../../lib/joins'
 import { lockEntryOf, packingProblems } from '../../lib/lockEntries'
 import { useNetwork } from '../../lib/network'
+import { decodeAddress } from '../../lib/address'
+import { explorerAddressUrl, explorerTransactionUrl } from '../../lib/explorer'
 import { onchainOwnerProblems, rewardSharePercent, selectionProblems, shareOwnerConflicts, shareProblems, spentProblems } from '../../lib/rules'
 import { useSettings } from '../../lib/settings'
 import { sharesForRelock } from '../../lib/status'
@@ -112,6 +114,10 @@ function JoinList ({ state }: { state: PoolState }): ReactNode {
  * Every value is copyable and shown complete — these are what a member checks against their own wallet.
  */
 function ShareDetails ({ join, prevouts }: { join: Join, prevouts: Map<string, Prevout | null> }): ReactNode {
+  const { network } = useNetwork()
+  // Only a real network address has an explorer page; the mock sandbox seeds placeholders like yOwner1
+  const addressLink = (address: string): string | undefined =>
+    decodeAddress(address, network) == null ? undefined : explorerAddressUrl(address, network)
   const total = join.inputs.reduce((sum, outpoint) => sum + (prevouts.get(`${outpoint.txid}:${outpoint.vout}`)?.value ?? 0), 0)
   const missing = join.inputs.filter(outpoint => prevouts.get(`${outpoint.txid}:${outpoint.vout}`) == null).length
   const reward = join.rewardAddress != null && join.rewardAddress !== '' ? join.rewardAddress : null
@@ -123,16 +129,16 @@ function ShareDetails ({ join, prevouts }: { join: Join, prevouts: Map<string, P
           <AddressLine value={join.ownerId} />
         </KeyValue>
         <KeyValue label='Owner address' hint='The key that signs this share’s consent; unique across the network'>
-          <AddressLine value={join.ownerAddress} />
+          <AddressLine value={join.ownerAddress} href={addressLink(join.ownerAddress)} />
         </KeyValue>
         <KeyValue label='Refund address' hint='Where this share’s principal returns if the pool dissolves'>
-          <AddressLine value={join.refundAddress} />
+          <AddressLine value={join.refundAddress} href={addressLink(join.refundAddress)} />
         </KeyValue>
         <KeyValue label='Reward address' hint={reward == null ? 'Left empty, so the refund address receives the rewards' : 'Receives this share’s masternode payouts'}>
-          {reward == null ? <span className='text-small text-muted'>Same as the refund address</span> : <AddressLine value={reward} />}
+          {reward == null ? <span className='text-small text-muted'>Same as the refund address</span> : <AddressLine value={reward} href={addressLink(reward)} />}
         </KeyValue>
         <KeyValue label='Change address' hint='A registration output: whatever its UTXOs hold beyond the share, fee share and entry fee'>
-          <AddressLine value={join.changeAddress} />
+          <AddressLine value={join.changeAddress} href={addressLink(join.changeAddress)} />
         </KeyValue>
         <KeyValue
           label={`Inputs · ${join.inputs.length}`}
@@ -144,7 +150,18 @@ function ShareDetails ({ join, prevouts }: { join: Join, prevouts: Map<string, P
               const prevout = prevouts.get(`${outpoint.txid}:${outpoint.vout}`)
               return (
                 <li key={`${outpoint.txid}:${outpoint.vout}`} className='flex items-center justify-between gap-2 font-mono text-tag'>
-                  <span className='break-all'>{outpoint.txid}:{outpoint.vout}</span>
+                  <span className='break-all'>
+                    <a
+                      href={explorerTransactionUrl(outpoint.txid, network)}
+                      target='_blank'
+                      rel='noreferrer'
+                      title='Open the funding transaction in Dashscan'
+                      className='text-brand-ink underline decoration-dotted underline-offset-2 hover:decoration-solid'
+                    >
+                      {outpoint.txid}
+                    </a>
+                    :{outpoint.vout}
+                  </span>
                   <span className='flex shrink-0 items-center gap-1'>
                     <span className='text-muted'>{prevout == null ? '—' : formatDash(prevout.value)}</span>
                     <CopyButton text={`${outpoint.txid}:${outpoint.vout}`} aria-label='Copy outpoint' />
@@ -209,10 +226,22 @@ function ProblemLines ({ problems }: { problems: string[] }): ReactNode {
   )
 }
 
-function AddressLine ({ value }: { value: string }): ReactNode {
+function AddressLine ({ value, href }: { value: string, href?: string }): ReactNode {
   return (
     <span className='flex items-center gap-1.5'>
-      <span className='font-mono text-small break-all'>{value}</span>
+      {href == null
+        ? <span className='font-mono text-small break-all'>{value}</span>
+        : (
+          <a
+            href={href}
+            target='_blank'
+            rel='noreferrer'
+            title='Open the address in Dashscan'
+            className='font-mono text-small break-all text-brand-ink underline decoration-dotted underline-offset-2 hover:decoration-solid'
+          >
+            {value}
+          </a>
+          )}
       <CopyButton text={value} aria-label='Copy address' />
     </span>
   )
@@ -549,6 +578,9 @@ function LockedMembers ({ state }: { state: PoolState }): ReactNode {
   const selectedIds = new Set(state.members.map(m => m.join.id))
   const others = state.joins.filter(j => !selectedIds.has(j.id))
   const showSigning = state.status === 'SIGNING'
+  // A mined registration means these shares are on chain — the member's part is done, whatever the node
+  // does later. The consent/funding chips stop meaning anything at that point, so this replaces them.
+  const registered = state.regTx?.height != null
   const toggle = (id: string): void => setOpen(open === id ? null : id)
   const { problems, unavailable } = useShareProblems(state, [...state.members.map(m => m.join), ...others])
   const history = joinHistory(state.allJoins)
@@ -577,6 +609,7 @@ function LockedMembers ({ state }: { state: PoolState }): ReactNode {
                           <Tick done={m.funding != null} label='Funding' />
                         </>
                       )}
+                      {registered && <Tick done label='Registered' />}
                       <ShareDates
                         firstAt={history.get(m.join.ownerId)?.firstAt ?? m.join.createdAt}
                         updatedAt={history.get(m.join.ownerId)?.updatedAt ?? m.join.createdAt}

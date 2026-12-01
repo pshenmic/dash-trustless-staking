@@ -125,7 +125,7 @@ function Row ({ summary, seen, hidden, onToggleHidden }: {
         </div>
         <div className='mt-1'><IdentityChip id={pool.ownerId} size='sm' /></div>
       </td>
-      <td className='px-4 py-3'><StatusBadge status={listStatus} size='sm' dot={false} /></td>
+      <td className='px-4 py-3'><StatusBadge status={summary.running ? 'RUNNING' : listStatus} size='sm' dot={false} /></td>
       <td className='px-4 py-3 text-right whitespace-nowrap'>
         <span>
           <Dash duffs={joinedTotal} className='font-bold' />

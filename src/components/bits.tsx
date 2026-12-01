@@ -16,19 +16,21 @@ export function Dash ({ duffs, className, unit = true }: { duffs: Duffs, classNa
   )
 }
 
-const STATUS_STYLE: Record<PoolStatus | 'LOCKED', { label: string, className: string, dot: string }> = {
+const STATUS_STYLE: Record<PoolStatus | 'LOCKED' | 'RUNNING', { label: string, className: string, dot: string }> = {
   NEW: { label: 'Open', className: 'bg-brand-soft text-brand-ink', dot: 'bg-brand' },
   LOCKED: { label: 'Locked', className: 'bg-surface-2 text-fg', dot: 'bg-muted' },
   SIGNING: { label: 'Signing', className: 'bg-orange-soft text-orange-ink', dot: 'bg-orange' },
   REGISTERED: { label: 'Registered', className: 'bg-brand-soft text-brand-ink', dot: 'bg-brand' },
   FORMED: { label: 'Formed', className: 'bg-mint-soft text-mint-ink', dot: 'bg-mint' },
+  // The grid's word for a pool whose registration is a live masternode
+  RUNNING: { label: 'Running', className: 'bg-mint-soft text-mint-ink', dot: 'bg-mint' },
   ERROR: { label: 'Error', className: 'bg-red-soft text-red-ink', dot: 'bg-red' },
   DISSOLVING: { label: 'Dissolving', className: 'bg-orange-soft text-orange-ink', dot: 'bg-orange' },
   DISSOLVED: { label: 'Dissolved', className: 'bg-surface-2 text-muted', dot: 'bg-muted' }
 }
 
 /** `dot` is the status hue; the pools grid turns it off so a card's only circle is its "New" pill */
-export function StatusBadge ({ status, size = 'md', dot = true }: { status: PoolStatus | PoolListStatus, size?: 'sm' | 'md', dot?: boolean }): ReactNode {
+export function StatusBadge ({ status, size = 'md', dot = true }: { status: PoolStatus | PoolListStatus | 'RUNNING', size?: 'sm' | 'md', dot?: boolean }): ReactNode {
   const style = STATUS_STYLE[status]
   return (
     <span className={cn(
