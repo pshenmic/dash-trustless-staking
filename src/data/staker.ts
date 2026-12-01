@@ -129,16 +129,15 @@ export async function fetchStakerProfile (identityId: string): Promise<StakerPro
   const sources: Array<{ slug: string, platform: PlatformSource }> = GENERATIONS
     .map(ref => ({ slug: ref.slug, platform: platformFor(ref) }))
 
-  const [poolsPerGeneration, joinsPerGeneration, votesPerGeneration, reviewsPerGeneration, metasPerGeneration] = await Promise.all([
+  const [poolsPerGeneration, joinsPerGeneration, votesPerGeneration, reviewsPerGeneration] = await Promise.all([
     Promise.all(sources.map(async source => await source.platform.listPools())),
     Promise.all(sources.map(async source => await source.platform.listJoinsByOwner(identityId))),
     Promise.all(sources.map(async source => await source.platform.listVotesByOwner(identityId))),
-    Promise.all(sources.map(async source => await source.platform.listFeedbackByOwner(identityId))),
-    Promise.all(sources.map(async source => {
-      const pools = await source.platform.listPools()
-      return await source.platform.listPoolMetasByPools(pools.map(pool => pool.id))
-    }))
+    Promise.all(sources.map(async source => await source.platform.listFeedbackByOwner(identityId)))
   ])
+  // Display names come from the creator's poolMeta, so they are read once per generation for every pool
+  const metasPerGeneration = await Promise.all(sources.map(async (source, index) =>
+    await source.platform.listPoolMetasByPools(poolsPerGeneration[index].map(pool => pool.id))))
 
   const pools = new Map<string, { pool: DisplayPool, generation: string, platform: PlatformSource }>()
   poolsPerGeneration.forEach((documents, index) => {
