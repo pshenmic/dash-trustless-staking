@@ -502,17 +502,21 @@ function LockedMembers ({ state, onRelock }: { state: PoolState, onRelock?: () =
             return (
             <li key={m.join.id} className={cn('py-3', bad.length > 0 && 'bg-red-soft/40 px-3')}>
               <div className='flex flex-wrap items-center justify-between gap-3'>
-                <span className='flex min-w-0 items-center gap-3'>
+                <span className='flex min-w-0 items-start gap-3'>
                   <span className='w-5 text-small text-muted'>{m.shareIndex + 1}</span>
-                  <MemberIdentity id={m.join.ownerId} active={m.join.ownerId === activeIdentity} />
+                  {/* The signature badges sit under the identity: beside it they crowd the name and the
+                      copy control on a narrow window */}
+                  <span className='flex min-w-0 flex-col gap-1.5'>
+                    <MemberIdentity id={m.join.ownerId} active={m.join.ownerId === activeIdentity} />
+                    {showSigning && (
+                      <span className='flex gap-1.5'>
+                        <Tick done={m.consent != null} label='Consent' />
+                        <Tick done={m.funding != null} label='Funding' />
+                      </span>
+                    )}
+                  </span>
                 </span>
                 <span className='flex items-center gap-4'>
-                  {showSigning && (
-                    <span className='flex gap-1.5'>
-                      <Tick done={m.consent != null} label='Consent' />
-                      <Tick done={m.funding != null} label='Funding' />
-                    </span>
-                  )}
                   <span className='text-right'>
                     <span className='block font-bold'><Dash duffs={m.join.amount} /></span>
                     <span className='block text-tag text-muted'>{rewardSharePercent(m.join.amount, state.pool.operatorReward).toFixed(1)}% of rewards</span>
