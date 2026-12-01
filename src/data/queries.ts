@@ -21,6 +21,7 @@ import { HOSTING_VOTING_ADDRESS } from '../hosting'
 import { dashscanHost, fetchAddressTransactions, fetchMasternodeOwnerRows } from './dashscan'
 import { scriptHexToAddress } from '../lib/address'
 import { findSpends, type Spend } from '../lib/spent'
+import { earningsByAddress, type AddressEarnings } from '../lib/staker'
 import { backend } from './index'
 import { outpointKey, type PlatformSource, type RegistrationTx } from './types'
 
@@ -660,6 +661,45 @@ async function spentFromPrevouts (prevouts: Map<string, Prevout | null>): Promis
  * The same answer for coins that are not committed yet — a share being taken or replaced. The join
  * dialog asks before publishing, so a spent coin never becomes a share.
  */
+/**
+ * What a registered pool has paid out: the coinbase outputs to each share's payout address from the
+ * registration block on. Null when the address index could not be read, so a caller never reads a
+ * failure as "earned nothing".
+ *
+ * Five address reads for a full pool, all in parallel, and only asked for by the pool page.
+ */
+export async function fetchPoolEarnings (
+  pool: DisplayPool,
+  joins: Join[],
+  registeredHeight: number
+): Promise<AddressEarnings[] | null> {
+  if (backend.mode !== 'live' || joins.length === 0) return null
+
+  const payees = new Map<string, number>()
+  for (const join of joins) {
+    const payee = join.rewardAddress ?? join.refundAddress
+    payees.set(payee, Math.min(payees.get(payee) ?? Infinity, registeredHeight))
+  }
+
+  try {
+    const host = dashscanHost('testnet')
+    const entries = await Promise.all([...payees].map(async ([address, sinceHeight]) =>
+      [address, await fetchAddressTransactions(host, address, sinceHeight)] as const))
+    const shares = joins.map(join => ({
+      generation: '',
+      pool,
+      join,
+      status: 'FORMED' as const,
+      selected: true,
+      registeredHeight,
+      payee: join.rewardAddress ?? join.refundAddress
+    }))
+    return earningsByAddress(shares, new Map(entries))
+  } catch {
+    return null
+  }
+}
+
 export async function fetchSpentOutpoints (outpoints: Outpoint[]): Promise<Map<string, Spend> | null> {
   if (backend.mode !== 'live' || outpoints.length === 0) return new Map()
   const prevouts = new Map(await Promise.all(outpoints.map(async outpoint =>

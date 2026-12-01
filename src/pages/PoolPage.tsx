@@ -16,18 +16,137 @@ import { hasSigningTask, poolRole } from '../components/pool/role'
 import { SinceLastVisit } from '../components/pool/SinceLastVisit'
 import { SystemTab } from '../components/pool/SystemTab'
 import { GenerationBanner } from '../components/GenerationBanner'
-import { Card, EmptyState, Loading, Notice } from '../components/ui'
+import { Card, EmptyState, Loading, Notice, cn } from '../components/ui'
 import { useGeneration } from '../generations'
-import { usePoolDocument, usePoolMetas, usePoolPreview, usePoolState, useRecentPoolVotes } from '../hooks/data'
+import { usePoolDocument, usePoolEarnings, usePoolMetas, usePoolPreview, usePoolState, useRecentPoolVotes, useVotes } from '../hooks/data'
 import { useSeen } from '../hooks/useSeen'
 import { HOSTING_VOTING_ADDRESS } from '../hosting'
-import { relativeTime } from '../lib/format'
+import { BLOCK_TIME_SECONDS } from '../lib/consensus'
+import { formatDash, pluralize, relativeTime } from '../lib/format'
+import type { PoolState } from '../data/queries'
 import { latestCreatorMeta, poolDisplayDescription, poolDisplayName } from '../lib/poolName'
 import { changesSince, type PoolChanges } from '../lib/seen'
+import { earnedForPayee } from '../lib/staker'
+import { decodeAddress } from '../lib/address'
+import { explorerAddressUrl, explorerTransactionUrl } from '../lib/explorer'
+import { useNetwork } from '../lib/network'
 import { useWallet } from '../wallet/WalletContext'
 
 const TABS = ['activity', 'details', 'members', 'feedback', 'governance', 'system'] as const
 type Tab = typeof TABS[number]
+
+/**
+ * The pool's headline numbers, one row of label/value pairs. Each is shown only once the pool reaches
+ * it — an open pool has no registration, no earnings and no votes — and a fact the index could not
+ * answer reads "—", never 0.
+ */
+function PoolStats ({ state }: { state: PoolState }): ReactNode {
+  const { activeIdentity } = useWallet()
+  const { network } = useNetwork()
+  const role = poolRole(state, activeIdentity)
+  const { data: earnings } = usePoolEarnings(state)
+  const { data: votes } = useVotes(state.pool.id, state.lock != null)
+  const registered = state.registeredHeight != null
+  const total = earnings == null ? null : earnings.reduce((sum, entry) => sum + entry.rewards, 0)
+  const registeredAgo = registered
+    ? relativeTime(Date.now() - Math.max(0, state.height - state.registeredHeight!) * BLOCK_TIME_SECONDS * 1000)
+    : null
+
+  const memberIds = new Set(state.members.map(member => member.join.ownerId))
+  const memberVotes = (votes ?? []).filter(vote => memberIds.has(vote.ownerId))
+  const proposals = new Set(memberVotes.map(vote => vote.proposalHash)).size
+  const voters = new Set(memberVotes.map(vote => vote.ownerId)).size
+
+  // The viewer's own share, when they have one: same attribution as the pool total, one payee
+  const myJoin = role.myMember?.join ?? null
+  const myPayee = myJoin == null ? null : (myJoin.rewardAddress ?? myJoin.refundAddress)
+  const myEarned = myPayee == null ? null : earnedForPayee(myPayee, earnings ?? [])
+  // The payouts are visible there: the explorer page of the address this share's rewards are paid to
+  const myPayeeHref = myPayee != null && decodeAddress(myPayee, network) != null
+    ? explorerAddressUrl(myPayee, network)
+    : null
+
+  const facts: Array<{ key: string, label: string, value: ReactNode, title?: string, href?: string }> = [
+    {
+      key: 'created',
+      label: 'Created',
+      value: relativeTime(state.pool.createdAt),
+      title: new Date(state.pool.createdAt).toLocaleString('en-US')
+    }
+  ]
+  if (registered) {
+    const registrationTxid = state.regTx?.txid ?? state.finalTx?.txid ?? null
+    facts.push({
+      key: 'registered',
+      label: 'Registered',
+      value: <>Block {state.registeredHeight!.toLocaleString('en-US')}<span className='ml-1.5 font-medium text-muted'>≈ {registeredAgo}</span></>,
+      title: registrationTxid == null
+        ? 'The registration transaction is mined. The age is estimated from the block count.'
+        : 'The registration transaction is mined. Opens it in Dashscan.',
+      href: registrationTxid == null ? undefined : explorerTransactionUrl(registrationTxid, network)
+    })
+  }
+  if (registered) {
+    facts.push({
+      key: 'earned',
+      label: 'Earned',
+      value: earnings === undefined ? '…' : total == null ? '—' : formatDash(total),
+      title: total == null ? 'Dashscan could not be read, so the earnings are unknown rather than zero' : `Coinbase paid to the members since block ${state.registeredHeight!.toLocaleString('en-US')}`
+    })
+  }
+  if (myJoin != null && registered) {
+    facts.push({
+      key: 'mine',
+      label: 'Your earnings',
+      value: earnings === undefined
+        ? '…'
+        : myEarned == null ? '—' : <>{formatDash(myEarned.rewards)}{myEarned.shared && <span className='ml-1.5 font-medium text-muted'>shared</span>}</>,
+      title: myEarned?.shared === true
+        ? 'Another share pays this address too, so this total belongs to both. Opens the address in Dashscan.'
+        : 'Coinbase paid to this share’s reward address since the pool registered. Opens the address in Dashscan.',
+      href: myPayeeHref ?? undefined
+    })
+  }
+  if (state.lock != null) {
+    facts.push({
+      key: 'votes',
+      label: 'Voting',
+      value: proposals === 0
+        ? 'No votes yet'
+        : <>{pluralize(proposals, 'proposal')}<span className='ml-1.5 font-medium text-muted'>{voters}/{state.members.length} members</span></>,
+      title: 'Proposals at least one selected member recorded a choice on'
+    })
+  }
+
+  return (
+    <section className='flex flex-wrap items-start gap-x-8 gap-y-3 rounded-2xl border border-line/60 bg-surface px-5 py-4 shadow-card'>
+      {facts.map(fact => {
+        const body = (
+          <>
+            <div className='text-tag font-semibold text-muted'>{fact.label}</div>
+            <div className={cn('mt-0.5 text-small font-extrabold whitespace-nowrap', fact.href != null && 'underline decoration-dotted underline-offset-2')}>
+              {fact.value}
+            </div>
+          </>
+        )
+        return fact.href == null
+          ? <div key={fact.key} className='min-w-0' title={fact.title}>{body}</div>
+          : (
+            <a
+              key={fact.key}
+              href={fact.href}
+              target='_blank'
+              rel='noreferrer'
+              title={fact.title}
+              className='min-w-0 rounded transition-colors hover:text-brand-ink'
+            >
+              {body}
+            </a>
+            )
+      })}
+    </section>
+  )
+}
 
 export function PoolPage (): ReactNode {
   const { poolId = '' } = useParams()
@@ -144,10 +263,9 @@ export function PoolPage (): ReactNode {
         </div>
         <div className='flex flex-wrap items-center gap-x-3 gap-y-1 text-small text-muted'>
           <span className='inline-flex items-center gap-2'>by <IdentityChip id={pool.ownerId} size='sm' link /></span>
-          <span aria-hidden>·</span>
-          <span>created {relativeTime(pool.createdAt)}</span>
         </div>
         {poolDisplayDescription(pool, creatorMeta) !== '' && <p className='max-w-2xl text-muted'>{poolDisplayDescription(pool, creatorMeta)}</p>}
+        {state != null && <PoolStats state={state} />}
       </header>
 
       {state != null && (

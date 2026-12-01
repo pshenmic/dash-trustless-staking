@@ -1,10 +1,11 @@
 import { useMutation, useQueries, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { backend, platformFor } from '../data'
 import {
-  fetchCreatorProfile, fetchHomeStats, fetchMyActivity, fetchOnchainShareOwners, fetchPoolState, fetchPoolSummaries, fetchProposalSentiment, fetchGovernanceStats, fetchStatsSource,
+  fetchCreatorProfile, fetchHomeStats, fetchMyActivity, fetchOnchainShareOwners, fetchPoolEarnings, fetchPoolState, fetchPoolSummaries, fetchProposalSentiment, fetchGovernanceStats, fetchStatsSource,
   type ActionKind, type CreatorProfile, type OnchainOwnersResult, type PoolState, type PoolSummary, type ProposalSentiment, type StatsSource
 } from '../data/queries'
 import { fetchStakerBenchmark, fetchStakerProfile, type StakerProfile } from '../data/staker'
+import type { AddressEarnings } from '../lib/staker'
 import type { GovernanceStats } from '../lib/governanceStats'
 import type { Benchmark } from '../lib/economics'
 import type { HostingOptions } from '../data/types'
@@ -182,6 +183,19 @@ export function usePoolMetas (poolId: string): UseQueryResult<PoolMeta[]> {
   const { ref } = useGeneration()
   const platform = platformFor(ref)
   return useQuery({ queryKey: ['pool-metas', ref.slug, poolId], queryFn: async () => await platform.listPoolMetas(poolId) })
+}
+
+/**
+ * What the pool has paid out since its registration. Shared cache entry with the members tab, and only
+ * asked for once the registration is mined — an unregistered pool earns nothing by definition.
+ */
+export function usePoolEarnings (state: PoolState | null): UseQueryResult<AddressEarnings[] | null> {
+  return useQuery({
+    queryKey: ['pool-earnings', state?.pool.id, state?.registeredHeight],
+    queryFn: async () => await fetchPoolEarnings(state!.pool, state!.members.map(m => m.join), state!.registeredHeight!),
+    enabled: state != null && state.registeredHeight != null,
+    staleTime: 60_000
+  })
 }
 
 export function useVotes (poolId: string, enabled = true): UseQueryResult<Vote[]> {

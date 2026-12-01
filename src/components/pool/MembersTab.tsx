@@ -7,10 +7,11 @@ import { backend } from '../../data'
 import { lockSupportsEntries } from '../../contracts'
 import { fetchInputValues, type PoolState } from '../../data/queries'
 import { useGeneration } from '../../generations'
-import { useOnchainShareOwners, usePoolSummaries, useUsername, useWrite } from '../../hooks/data'
+import { useOnchainShareOwners, usePoolEarnings, usePoolSummaries, useUsername, useWrite } from '../../hooks/data'
 import { COLLATERAL, MAX_SHARES } from '../../lib/consensus'
 import { formatDash, relativeTime } from '../../lib/format'
 import { joinHistory } from '../../lib/joins'
+import { earnedForPayee } from '../../lib/staker'
 import { lockEntryOf, packingProblems } from '../../lib/lockEntries'
 import { useNetwork } from '../../lib/network'
 import { decodeAddress } from '../../lib/address'
@@ -577,6 +578,8 @@ function LockedMembers ({ state }: { state: PoolState }): ReactNode {
   const [open, setOpen] = useState<string | null>(null)
   const selectedIds = new Set(state.members.map(m => m.join.id))
   const others = state.joins.filter(j => !selectedIds.has(j.id))
+  // What the pool has paid this member since its registration. Shared cache entry with the header.
+  const { data: earnings } = usePoolEarnings(state)
   const showSigning = state.status === 'SIGNING'
   // A mined registration means these shares are on chain — the member's part is done, whatever the node
   // does later. The consent/funding chips stop meaning anything at that point, so this replaces them.
@@ -593,6 +596,7 @@ function LockedMembers ({ state }: { state: PoolState }): ReactNode {
         <ul className='divide-y divide-line/70'>
           {state.members.map(m => {
             const bad = problems.get(m.join.id) ?? []
+            const earned = earnedForPayee(m.join.rewardAddress ?? m.join.refundAddress, earnings ?? [])
             return (
             <li key={m.join.id} className={cn('py-3', bad.length > 0 && 'bg-red-soft/40 px-3')}>
               <div className='flex flex-wrap items-center justify-between gap-3'>
@@ -621,6 +625,11 @@ function LockedMembers ({ state }: { state: PoolState }): ReactNode {
                   <span className='text-right'>
                     <span className='block font-bold'><Dash duffs={m.join.amount} /></span>
                     <span className='block text-tag text-muted'>{rewardSharePercent(m.join.amount, state.pool.operatorReward).toFixed(1)}% of rewards</span>
+                    {earned != null && (
+                      <span className='block text-tag text-muted' title={earned.shared ? 'Two shares pay this address, so the total belongs to both' : 'Coinbase payouts to this share since the pool registered'}>
+                        earned {formatDash(earned.rewards)}{earned.shared ? ' (shared)' : ''}
+                      </span>
+                    )}
                   </span>
                   <Button size='sm' onClick={() => toggle(m.join.id)}>{open === m.join.id ? 'Hide' : 'Details'}</Button>
                 </span>

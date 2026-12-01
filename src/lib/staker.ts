@@ -102,11 +102,16 @@ export function earningsByAddress (
   })
 }
 
-/** One share's earnings, or null when nothing has been paid (or the pool never registered) */
-export function shareEarned (share: StakerShare, earnings: AddressEarnings[]): { rewards: Duffs, shared: boolean } | null {
-  const entry = earnings.find(item => item.address === share.payee)
+/** What one payout address has earned, or null when nothing was paid through it */
+export function earnedForPayee (payee: string, earnings: AddressEarnings[]): { rewards: Duffs, shared: boolean } | null {
+  const entry = earnings.find(item => item.address === payee)
   if (entry == null) return null
   return { rewards: entry.rewards, shared: entry.shared }
+}
+
+/** One share's earnings, or null when nothing has been paid (or the pool never registered) */
+export function shareEarned (share: StakerShare, earnings: AddressEarnings[]): { rewards: Duffs, shared: boolean } | null {
+  return earnedForPayee(share.payee, earnings)
 }
 
 export interface StakerCounts {
