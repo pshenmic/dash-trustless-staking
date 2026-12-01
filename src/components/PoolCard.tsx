@@ -117,8 +117,10 @@ function KebabIcon (): ReactNode {
  * An Open pool needs no query: joins and the lock are the whole of its visible state, and both are in
  * the summary. A locked pool's signatures and chain status are not, so they come from the pool's state
  * (the same cache entry the pool page reads, fetched once, never polled from the grid).
+ *
+ * Exported for the table view, so both layouts carry the same "new since your visit" marker.
  */
-function useChangedSince (seen: PoolSnapshot | null, summary: PoolSummary): boolean {
+export function useChangedSince (seen: PoolSnapshot | null, summary: PoolSummary): boolean {
   const { lock, joinCount } = summary
   const { data: state } = usePoolState(summary.pool.id, { enabled: seen != null && lock != null, poll: false })
   if (seen == null) return true
