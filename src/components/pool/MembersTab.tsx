@@ -13,7 +13,6 @@ import { formatDash, relativeTime } from '../../lib/format'
 import { joinHistory } from '../../lib/joins'
 import { lockEntryOf, packingProblems } from '../../lib/lockEntries'
 import { useNetwork } from '../../lib/network'
-import { canRelock } from '../../lib/relock'
 import { onchainOwnerProblems, rewardSharePercent, selectionProblems, shareOwnerConflicts, shareProblems, spentProblems } from '../../lib/rules'
 import { useSettings } from '../../lib/settings'
 import { sharesForRelock } from '../../lib/status'
@@ -52,21 +51,7 @@ export function MembersTab ({ state }: { state: PoolState }): ReactNode {
     return role.isCreator ? <LockSelector state={state} relock={state.locks.length > 0} /> : <JoinList state={state} />
   }
   if (relocking) return <LockSelector state={state} relock onCancel={stopRelocking} onPublished={stopRelocking} />
-  return <LockedMembers state={state} onRelock={poolCanRelock(state, role.isCreator) ? () => setRelocking(true) : undefined} />
-}
-
-/**
- * A re-lock is a second lock document, so it needs the deployed `lock_v2` type — the write method only
- * exists on such a contract — together with an unmined pool and the creator.
- */
-function poolCanRelock (state: PoolState, isCreator: boolean): boolean {
-  return canRelock({
-    supported: backend.platform.createRelock != null,
-    isCreator,
-    hasLock: state.lock != null,
-    registeredHeight: state.regTx?.height ?? null,
-    status: state.status
-  })
+  return <LockedMembers state={state} />
 }
 
 function ShareDates ({ firstAt, updatedAt }: { firstAt: number, updatedAt: number }): ReactNode {
@@ -558,7 +543,7 @@ function LockSelector ({ state, relock = false, onCancel, onPublished }: { state
   )
 }
 
-function LockedMembers ({ state, onRelock }: { state: PoolState, onRelock?: () => void }): ReactNode {
+function LockedMembers ({ state }: { state: PoolState }): ReactNode {
   const { activeIdentity } = useWallet()
   const [open, setOpen] = useState<string | null>(null)
   const selectedIds = new Set(state.members.map(m => m.join.id))
@@ -644,14 +629,6 @@ function LockedMembers ({ state, onRelock }: { state: PoolState, onRelock?: () =
         </div>
       )}
 
-      {onRelock != null && (
-        <Notice tone='warning' title='This selection cannot register'>
-          If a member cannot sign, or moved the coins they committed, publish a new lock with fresh shares instead of
-          abandoning the pool. Every member signs consent and funding again.
-          {' '}
-          <Button size='sm' onClick={onRelock}>Re-lock with new shares</Button>
-        </Notice>
-      )}
     </div>
   )
 }

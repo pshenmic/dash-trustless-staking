@@ -42,6 +42,8 @@ export interface PoolSummary {
   joinedTotal: Duffs
   /** Owner addresses the pool collects shares with — what its ProRegTx will name as share owners */
   ownerAddresses: string[]
+  /** The newest document this pool owns: its creation, a share, a lock, a release or a metadata edit */
+  updatedAt: number
 }
 
 /**
@@ -79,17 +81,28 @@ export async function fetchPoolSummaries (platform: PlatformSource = backend.pla
     // A release by the pool owner withdraws that lock, so the pool reads as open again
     const lock = releasedLockFor(pool, newestLock, releases) == null ? newestLock : null
     // A top-up is a newer join by the same identity: count only the current document per member
-    const joins = latestJoins(allJoins
+    const poolJoins = allJoins
       .filter(j => j.poolId === pool.id)
-      .filter(j => joinIsValid(j, pool)))
+      .filter(j => joinIsValid(j, pool))
+    const joins = latestJoins(poolJoins)
     const counted = lock == null ? joins : joins.filter(j => lock.joinIds.includes(j.id))
+    // "Updated" is the last act on the pool, including one that no longer counts: a replaced share, a
+    // superseded lock or a withdrawn one all happened, and the reader can see each of them
+    const updatedAt = Math.max(
+      pool.createdAt,
+      ...poolJoins.map(j => j.createdAt),
+      ...locks.filter(l => l.poolId === pool.id).map(l => l.createdAt),
+      ...releases.filter(r => r.poolId === pool.id && r.ownerId === pool.ownerId).map(r => r.createdAt),
+      ...metas.filter(m => m.poolId === pool.id).map(m => m.createdAt)
+    )
     return {
       pool,
       lock,
       listStatus: listStatus(lock),
       joinCount: counted.length,
       joinedTotal: counted.reduce((s, j) => s + j.amount, 0),
-      ownerAddresses: [...new Set(counted.map(j => j.ownerAddress))]
+      ownerAddresses: [...new Set(counted.map(j => j.ownerAddress))],
+      updatedAt
     }
   })
 }
@@ -415,7 +428,7 @@ export async function fetchPoolState (poolId: string, preloaded?: Pool | null, p
     // pays nothing for this: commitment only happens at a lock, and this costs a read per coin.
     const released = releasedLock != null
     const prevouts = released ? await fetchPrevouts(joins) : new Map<string, Prevout | null>()
-    const spentInputs = released ? await fetchSpentInputs(prevouts) : new Map<string, Spend>()
+    const spentInputs = released ? await spentFromPrevouts(prevouts) : new Map<string, Spend>()
     return {
       ...base,
       operatorKey: await fetchOperatorKeyUsage(pool.operatorPubKey, pool.id, undefined, platform),
@@ -455,7 +468,7 @@ export async function fetchPoolState (poolId: string, preloaded?: Pool | null, p
 
   // A spent committed coin is invisible to DAPI, so the address index is the only early warning.
   // A failed read is a gap, never a clean bill of health.
-  const spentInputs = await fetchSpentInputs(prevouts)
+  const spentInputs = await spentFromPrevouts(prevouts)
   if (spentInputs == null) {
     dataGaps.push('Dashscan could not be read, so spent coins were not checked.')
   } else {
@@ -588,7 +601,7 @@ export async function fetchPrevouts (joins: Join[], extra: Outpoint[] = []): Pro
  * One read per distinct funding address, newest 400 transactions each; a spend older than that on a
  * very busy address is missed, which is why the answer is only ever used to *report* a spend.
  */
-async function fetchSpentInputs (prevouts: Map<string, Prevout | null>): Promise<Map<string, Spend> | null> {
+async function spentFromPrevouts (prevouts: Map<string, Prevout | null>): Promise<Map<string, Spend> | null> {
   if (backend.mode !== 'live' || prevouts.size === 0) return new Map()
 
   const byAddress = new Map<string, Outpoint[]>()
@@ -611,6 +624,17 @@ async function fetchSpentInputs (prevouts: Map<string, Prevout | null>): Promise
   } catch {
     return null
   }
+}
+
+/**
+ * The same answer for coins that are not committed yet — a share being taken or replaced. The join
+ * dialog asks before publishing, so a spent coin never becomes a share.
+ */
+export async function fetchSpentOutpoints (outpoints: Outpoint[]): Promise<Map<string, Spend> | null> {
+  if (backend.mode !== 'live' || outpoints.length === 0) return new Map()
+  const prevouts = new Map(await Promise.all(outpoints.map(async outpoint =>
+    [outpointKey(outpoint), await chain.getPrevout(outpoint)] as const)))
+  return await spentFromPrevouts(prevouts)
 }
 
 export interface CreatorProfile {

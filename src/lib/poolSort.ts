@@ -5,7 +5,7 @@ import type { PoolSummary } from '../data/queries'
  * the page holds — no query, and the same list the cards render.
  */
 
-export type PoolColumn = 'name' | 'status' | 'shares' | 'fee' | 'entry' | 'penalty' | 'created'
+export type PoolColumn = 'name' | 'status' | 'shares' | 'fee' | 'entry' | 'penalty' | 'created' | 'updated'
 export type SortDirection = 'asc' | 'desc'
 
 export interface TableSort {
@@ -23,7 +23,8 @@ const VALUE: Record<PoolColumn, (summary: PoolSummary) => number | string> = {
   fee: s => s.pool.operatorReward,
   entry: s => s.pool.entryFee ?? 0,
   penalty: s => s.pool.earlyPenalty,
-  created: s => s.pool.createdAt
+  created: s => s.pool.createdAt,
+  updated: s => s.updatedAt
 }
 
 /** A column opens the way that column reads: names and fees low→high, money and dates newest first */
@@ -34,7 +35,8 @@ const OPENING: Record<PoolColumn, SortDirection> = {
   fee: 'asc',
   entry: 'asc',
   penalty: 'asc',
-  created: 'desc'
+  created: 'desc',
+  updated: 'desc'
 }
 
 /** Clicking the active column flips it; clicking another starts at that column's natural direction */

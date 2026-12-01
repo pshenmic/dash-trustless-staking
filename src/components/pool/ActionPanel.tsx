@@ -8,6 +8,7 @@ import { useGeneration } from '../../generations'
 import { COLLATERAL } from '../../lib/consensus'
 import { formatDash } from '../../lib/format'
 import { useNetwork } from '../../lib/network'
+import { canReleaseLock } from '../../lib/release'
 import { canRelock } from '../../lib/relock'
 import { shareProblems } from '../../lib/rules'
 import { poolErrorCause } from '../../lib/status'
@@ -341,9 +342,14 @@ function ReleaseLock ({ state }: { state: PoolState }): ReactNode {
   const role = poolRole(state, activeIdentity)
   const [open, setOpen] = useState(false)
 
-  // Only the pool owner may withdraw a lock — the reader drops a release by anyone else
-  const canRelease = state.lock != null && (state.regTx?.height ?? null) == null && role.isCreator &&
-    backend.platform.createRelease != null
+  // Only the pool owner may withdraw a lock, and only before the registration is broadcast: once the
+  // ProRegTx is out (mempool or mined) the shares are committed and a release would lie about the state
+  const canRelease = canReleaseLock({
+    supported: backend.platform.createRelease != null,
+    isCreator: role.isCreator,
+    hasLock: state.lock != null,
+    broadcast: state.regTx != null
+  })
   const release = useWrite(async () => {
     if (activeIdentity == null) throw new Error('Connect your identity first')
     if (state.lock == null || backend.platform.createRelease == null) throw new Error('This contract cannot release a lock')

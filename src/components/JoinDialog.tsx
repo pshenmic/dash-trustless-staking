@@ -3,6 +3,7 @@ import { Button } from './Button'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState, type ReactNode } from 'react'
 import { backend } from '../data'
+import { fetchSpentOutpoints } from '../data/queries'
 import { mockRegisterOutput } from '../data/mock/mockBackend'
 import { randomBase58, randomHex, seededRandom } from '../data/mock/mockHash'
 import { useWrite } from '../hooks/data'
@@ -14,6 +15,7 @@ import type { Duffs, Join, Outpoint, Pool } from '../lib/types'
 import { useWallet } from '../wallet/WalletContext'
 import { errorMessage, useToast } from './Toast'
 import { Field, Notice } from './ui'
+import { TxLinks } from './TxLinks'
 
 interface Props {
   pool: Pool
@@ -67,6 +69,14 @@ export function JoinDialog ({ pool, open, onOpenChange, initial = null }: Props)
     enabled: outpoints.some(o => o != null)
   })
   const knownTotal = (values.data ?? []).reduce<number>((s, v) => s + (v ?? 0), 0)
+  // A coin that has already moved can never fund this share. The index is optional, so an unreachable
+  // Dashscan leaves the join allowed and says it was not checked.
+  const spends = useQuery({
+    queryKey: ['join-spends', outpoints.map(o => o == null ? '' : `${o.txid}:${o.vout}`).join(',')],
+    queryFn: async () => await fetchSpentOutpoints(outpoints.filter((o): o is Outpoint => o != null)),
+    enabled: backend.mode === 'live' && outpoints.length > 0 && outpoints.every(o => o != null)
+  })
+  const spendProblems = [...(spends.data ?? [])].map(([key, spend]) => `Coin ${key} was spent in ${spend.txid}`)
   // The fee share depends on how many members the creator selects; plan for the largest share (2 members).
   // When the creator pays, members reserve nothing for it.
   const creatorPays = pool.feePayer === 'creator'
@@ -86,7 +96,7 @@ export function JoinDialog ({ pool, open, onOpenChange, initial = null }: Props)
         : null
   const duplicate = new Set(outpoints.filter(o => o != null).map(o => `${o.txid}:${o.vout}`)).size < outpoints.filter(o => o != null).length
 
-  const valid = Object.keys(errors).length === 0 && utxoProblem == null && !duplicate && entryFeeIssue == null && values.data != null
+  const valid = Object.keys(errors).length === 0 && utxoProblem == null && !duplicate && entryFeeIssue == null && values.data != null && spendProblems.length === 0
 
   const join = useWrite(async () => {
     if (activeIdentity == null) throw new Error('Connect your identity first')
@@ -191,6 +201,10 @@ export function JoinDialog ({ pool, open, onOpenChange, initial = null }: Props)
               : `They must cover your amount, your share of the ${formatDash(pool.fee)} fee (${formatDash(minFeeShare)} to ${formatDash(maxFeeShare)} depending on the member count)${entryFee > 0 ? `, and the ${formatDash(entryFee)} entry fee` : ''}.`}
             {' '}Don’t spend them until the pool registers.
           </div>
+          {spendProblems.map(problem => (
+            <div key={problem} className='text-small text-red-ink'>· <TxLinks text={problem} /></div>
+          ))}
+          {spends.data === null && <div className='text-small text-muted'>These coins were not checked for spending — Dashscan could not be read.</div>}
           {entryFeeIssue != null && <div className='text-small text-red-ink'>{entryFeeIssue}</div>}
           {touched && (utxoProblem != null || duplicate) && <div className='text-small text-red-ink'>{duplicate ? 'The same UTXO is listed twice' : utxoProblem}</div>}
         </div>

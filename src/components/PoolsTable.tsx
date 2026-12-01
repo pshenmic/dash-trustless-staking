@@ -36,6 +36,7 @@ export function PoolsTable ({ pools, seen, sort, hidden, onSort, onToggleHidden 
             <SortHeader label='Entry fee' column='entry' align='right' sort={sort} onSort={onSort} />
             <SortHeader label='Early exit' column='penalty' align='right' sort={sort} onSort={onSort} />
             <SortHeader label='Created' column='created' align='right' sort={sort} onSort={onSort} />
+            <SortHeader label='Updated' column='updated' align='right' sort={sort} onSort={onSort} />
             <th scope='col' className='w-10 px-2 py-3'><span className='sr-only'>Actions</span></th>
           </tr>
         </thead>
@@ -142,6 +143,7 @@ function Row ({ summary, seen, hidden, onToggleHidden }: {
         {pool.earlyPenalty === 0 ? <span className='text-muted'>Free</span> : <Dash duffs={pool.earlyPenalty} />}
       </td>
       <td className='px-4 py-3 text-right whitespace-nowrap text-muted'>{relativeTime(pool.createdAt)}</td>
+      <td className='px-4 py-3 text-right whitespace-nowrap text-muted'>{relativeTime(summary.updatedAt)}</td>
       <td className='px-2 py-3'>
         <Menu
           trigger={<KebabIcon />}

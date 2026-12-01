@@ -10,6 +10,7 @@ function summary (overrides: {
   name: string
   createdAt: number
   joinedTotal?: number
+  updatedAt?: number
   listStatus?: 'NEW' | 'LOCKED'
   operatorReward?: number
   entryFee?: number
@@ -36,6 +37,7 @@ function summary (overrides: {
     listStatus: overrides.listStatus ?? 'NEW',
     joinCount: 1,
     joinedTotal: overrides.joinedTotal ?? 0,
+    updatedAt: overrides.updatedAt ?? overrides.createdAt + 60_000,
     ownerAddresses: []
   }
 }
@@ -68,6 +70,16 @@ describe('comparePools', () => {
     expect(ids({ column: 'status', direction: 'asc' })).toEqual(['B1pLTkr8', 'FnNR1G66', 'GZJhyrvY'])
     expect(ids({ column: 'status', direction: 'desc' })).toEqual(['FnNR1G66', 'GZJhyrvY', 'B1pLTkr8'])
     expect(ids({ column: 'name', direction: 'asc' })).toEqual(['B1pLTkr8', 'GZJhyrvY', 'FnNR1G66'])
+  })
+
+  it('sorts by the last act on the pool, not by when it was created', () => {
+    // The oldest pool is the one that was touched most recently
+    const oldButTouched = summary({ id: 'old', name: 'old', createdAt: 1_764_000_000_000, updatedAt: 1_764_300_000_000 })
+    const newAndQuiet = summary({ id: 'new', name: 'new', createdAt: 1_764_200_000_000, updatedAt: 1_764_200_000_000 })
+    expect([newAndQuiet, oldButTouched].sort(comparePools({ column: 'updated', direction: 'desc' })).map(s => s.pool.id))
+      .toEqual(['old', 'new'])
+    expect([newAndQuiet, oldButTouched].sort(comparePools({ column: 'updated', direction: 'asc' })).map(s => s.pool.id))
+      .toEqual(['new', 'old'])
   })
 
   it('falls back to the newest pool when two rows share a key', () => {
