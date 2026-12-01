@@ -11,11 +11,19 @@ export interface DashscanOutput {
   value?: number | string
 }
 
+export interface DashscanInput {
+  /** Which outpoint this input spends */
+  prevTxHash?: string
+  vOutIndex?: number
+}
+
 export interface DashscanAddressTx {
+  hash?: string
   type: string
   timestamp: string
   /** COINBASE rows carry the height the payout was mined at */
   blockHeight?: number
+  vIn?: DashscanInput[]
   vOut?: DashscanOutput[]
 }
 

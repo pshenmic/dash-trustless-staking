@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react'
 import type { PoolState } from '../../data/queries'
 import { blocksToDuration, formatBasisPoints, formatDash, formatDateTime } from '../../lib/format'
-import { feeShares } from '../../lib/rules'
+import { memberFeeShares } from '../../lib/rules'
+import { explorerTransactionUrl } from '../../lib/explorer'
+import { useNetwork } from '../../lib/network'
 import { findProvider, operatorId } from '../../operators'
 import { cn, IdentifierValue, KeyValue, KeyValueList, Notice } from '../ui'
 
@@ -14,10 +16,14 @@ function currentStep (state: PoolState): number {
 }
 
 export function DetailsTab ({ state }: { state: PoolState }): ReactNode {
+  const { network } = useNetwork()
   const { pool } = state
   const step = currentStep(state)
   const members = Math.max(state.members.length, 2)
-  const shares = feeShares(pool.fee, members)
+  // Who pays decides the sentence: a creator-paid fee gives every member a zero slice and is signed once,
+  // as a separate feeFunding document, instead of being split into the shares
+  const creatorPays = pool.feePayer === 'creator'
+  const feePerMember = memberFeeShares(pool.fee, members, pool.feePayer)[0]
 
   return (
     <div className='flex flex-col gap-8'>
@@ -50,7 +56,7 @@ export function DetailsTab ({ state }: { state: PoolState }): ReactNode {
             <KeyValue label='ProTx hash' wide>
               <IdentifierValue
                 value={state.finalTx.txid}
-                href={`https://testnet.dashscan.io/transactions/${state.finalTx.txid}`}
+                href={explorerTransactionUrl(state.finalTx.txid, network)}
                 label='ProTx hash'
               />
             </KeyValue>
@@ -96,7 +102,14 @@ export function DetailsTab ({ state }: { state: PoolState }): ReactNode {
           <KeyValue label='Early exit penalty' hint='Paid by a member who dissolves alone during the early period, shared by the others'>
             {pool.earlyPenalty === 0 ? 'None' : formatDash(pool.earlyPenalty)}
           </KeyValue>
-          <KeyValue label='Registration fee' hint={`Split between members: ${formatDash(shares[0])} each with ${members} members`}>{formatDash(pool.fee)}</KeyValue>
+          <KeyValue
+            label='Registration fee'
+            hint={creatorPays
+              ? 'Paid by the creator from their own coins, signed separately once everyone consents'
+              : `Split between members: ${formatDash(feePerMember)} each with ${members} members`}
+          >
+            {formatDash(pool.fee)}
+          </KeyValue>
           {pool.entryFee != null && pool.entryFee > 0 && (
             <KeyValue
               label='Entry fee'

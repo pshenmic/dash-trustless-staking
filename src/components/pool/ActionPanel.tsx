@@ -18,6 +18,7 @@ import { FeeFundingPanel, SignPanel } from '../SignPanel'
 import { errorMessage, useToast } from '../Toast'
 import { Card, Notice } from '../ui'
 import { OperatorKeyNotice } from './OperatorKeyNotice'
+import { TxLinks } from '../TxLinks'
 import { poolRole } from './role'
 
 /** What the current user can do right now, by pool status and role */
@@ -39,6 +40,9 @@ export function ActionPanel ({ state, onShowMembers, onRelock }: { state: PoolSt
           </p>
         </div>
       )}
+      {/* Outside the status branches on purpose: a pool blocked by a moved coin is the one that needs
+          its lock withdrawn, and that pool reads ERROR, not SIGNING */}
+      <ReleaseLock state={state} />
       {role.me == null && <ConnectPrompt />}
     </Card>
   )
@@ -94,7 +98,8 @@ function NewActions ({ state, onShowMembers }: { state: PoolState, onShowMembers
       state.joins,
       scriptNetwork,
       onchain.data?.ok === true ? onchain.data.owners : new Map(),
-      state.regTx?.txid ?? state.finalTx?.txid
+      state.regTx?.txid ?? state.finalTx?.txid,
+      state.spentInputs
     ).get(role.myJoin.id) ?? []
 
   return (
@@ -139,7 +144,7 @@ function NewActions ({ state, onShowMembers }: { state: PoolState, onShowMembers
               <Notice tone='error' title={<span className='text-red-ink'>Your share: {formatDash(role.myJoin.amount)}</span>}>
                 <span className='block font-semibold'>Your share data is not okay:</span>
                 <ul className='mt-1 flex flex-col gap-0.5'>
-                  {myProblems.map(problem => <li key={problem}>· {problem}</li>)}
+                  {myProblems.map(problem => <li key={problem}>· <TxLinks text={problem} /></li>)}
                 </ul>
                 <span className='mt-1.5 block'>
                   {state.lock == null && canWrite
@@ -173,8 +178,6 @@ function SigningActions ({ state, onRelock }: { state: PoolState, onRelock: () =
   const [feePrefill, setFeePrefill] = useState<string | null>(null)
   // A failed broadcast usually means a committed coin moved — keep the reason on screen with the fix
   const [broadcastError, setBroadcastError] = useState<string | null>(null)
-  // Withdrawing the lock so members can fix their shares, before anything is broadcast
-  const [releaseOpen, setReleaseOpen] = useState(false)
   const relockSupported = backend.platform.createRelock != null
   const relockable = canRelock({
     supported: relockSupported,
@@ -196,32 +199,6 @@ function SigningActions ({ state, onRelock }: { state: PoolState, onRelock: () =
     if (state.finalTx == null) throw new Error('The transaction is not complete')
     return await backend.chain.broadcastTransaction(state.finalTx.hex)
   })
-
-  // Only the pool owner may withdraw a lock — the reader drops a release by anyone else
-  const canRelease = state.lock != null && (state.regTx?.height ?? null) == null && role.isCreator &&
-    backend.platform.createRelease != null
-  const release = useWrite(async () => {
-    if (activeIdentity == null) throw new Error('Connect your identity first')
-    if (state.lock == null || backend.platform.createRelease == null) throw new Error('This contract cannot release a lock')
-    // The extension signs through a popup; if it never answers the dialog would sit on "Releasing…" forever
-    return await Promise.race([
-      backend.platform.createRelease(activeIdentity, { poolId: state.pool.id, lockId: state.lock.id }),
-      new Promise<never>((_, reject) => setTimeout(
-        () => reject(new Error('The extension did not answer. Approve the request in its popup, or check that it is unlocked, then try again.')),
-        120_000
-      ))
-    ])
-  })
-
-  const publishRelease = (): void => {
-    release.mutate(undefined, {
-      onSuccess: () => {
-        setReleaseOpen(false)
-        notify('Pool released. Members can replace their shares, then you lock again.')
-      },
-      onError: e => notify(errorMessage(e), 'error')
-    })
-  }
 
   const runBroadcast = (): void => {
     setBroadcastError(null)
@@ -349,37 +326,77 @@ function SigningActions ({ state, onRelock }: { state: PoolState, onRelock: () =
               : null}
         </Notice>
       )}
-
-      {canRelease && (
-        <div className='flex flex-col gap-1.5 border-t border-line/60 pt-4'>
-          <Button size='md' onClick={() => setReleaseOpen(true)}>Release the pool</Button>
-          <span className='text-small text-muted'>
-            Withdraws this lock so members can replace their shares. Nothing has been broadcast — you lock again when
-            they are done.
-          </span>
-
-          <Dialog
-            open={releaseOpen}
-            onOpenChange={setReleaseOpen}
-            title='Release the pool?'
-            maxWidth='md'
-            horizontalMargin={12}
-            className='!rounded-3xl dark:!border-line dark:!bg-surface'
-          >
-            <div className='flex flex-col gap-4 text-small'>
-              <p className='text-muted'>
-                The lock stops counting and the pool opens again. Members can replace their shares, then you select the
-                members and lock once more — every signature from this round becomes irrelevant, and nothing has been
-                broadcast, so no coins move.
-              </p>
-              <Button colorScheme='brand' size='md' onClick={publishRelease} disabled={release.isPending}>
-                {release.isPending ? 'Releasing…' : 'Release the pool'}
-              </Button>
-            </div>
-          </Dialog>
-        </div>
-      )}
     </>
+  )
+}
+
+/**
+ * Withdrawing a lock, offered whenever one is live and its registration is not mined — including an
+ * ERROR pool, which is exactly the case that needs it: a member's coin moved, so the current round can
+ * never register, and the creator must release before anyone can replace a share.
+ */
+function ReleaseLock ({ state }: { state: PoolState }): ReactNode {
+  const { activeIdentity } = useWallet()
+  const { notify } = useToast()
+  const role = poolRole(state, activeIdentity)
+  const [open, setOpen] = useState(false)
+
+  // Only the pool owner may withdraw a lock — the reader drops a release by anyone else
+  const canRelease = state.lock != null && (state.regTx?.height ?? null) == null && role.isCreator &&
+    backend.platform.createRelease != null
+  const release = useWrite(async () => {
+    if (activeIdentity == null) throw new Error('Connect your identity first')
+    if (state.lock == null || backend.platform.createRelease == null) throw new Error('This contract cannot release a lock')
+    // The extension signs through a popup; if it never answers the dialog would sit on "Releasing…" forever
+    return await Promise.race([
+      backend.platform.createRelease(activeIdentity, { poolId: state.pool.id, lockId: state.lock.id }),
+      new Promise<never>((_, reject) => setTimeout(
+        () => reject(new Error('The extension did not answer. Approve the request in its popup, or check that it is unlocked, then try again.')),
+        120_000
+      ))
+    ])
+  })
+
+  if (!canRelease) return null
+
+  const publish = (): void => {
+    release.mutate(undefined, {
+      onSuccess: () => {
+        setOpen(false)
+        notify('Pool released. Members can replace their shares, then you lock again.')
+      },
+      onError: e => notify(errorMessage(e), 'error')
+    })
+  }
+
+  return (
+    <div className='flex flex-col gap-1.5 border-t border-line/60 pt-4'>
+      <Button size='md' onClick={() => setOpen(true)}>Release the pool</Button>
+      <span className='text-small text-muted'>
+        Withdraws this lock so members can fix their coins or shares. Nothing has been broadcast — you lock again when
+        they are done.
+      </span>
+
+      <Dialog
+        open={open}
+        onOpenChange={setOpen}
+        title='Release the pool?'
+        maxWidth='md'
+        horizontalMargin={12}
+        className='!rounded-3xl dark:!border-line dark:!bg-surface'
+      >
+        <div className='flex flex-col gap-4 text-small'>
+          <p className='text-muted'>
+            The lock stops counting and the pool opens again. Members can replace their shares, then you select the
+            members and lock once more — every signature from this round becomes irrelevant, and nothing has been
+            broadcast, so no coins move.
+          </p>
+          <Button colorScheme='brand' size='md' onClick={publish} disabled={release.isPending}>
+            {release.isPending ? 'Releasing…' : 'Release the pool'}
+          </Button>
+        </div>
+      </Dialog>
+    </div>
   )
 }
 
@@ -409,7 +426,7 @@ function RunningActions ({ state }: { state: PoolState }): ReactNode {
   if (cause?.kind === 'blocked') {
     return (
       <Notice tone='error' title='This pool cannot register'>
-        {cause.problems.length > 0 ? `${cause.problems.join('. ')}.` : 'The registration cannot be built from these documents.'}
+        {cause.problems.length > 0 ? <><TxLinks text={cause.problems.join('. ')} />.</> : 'The registration cannot be built from these documents.'}
         {' '}Nothing was broadcast, so the pool never became a masternode.
       </Notice>
     )

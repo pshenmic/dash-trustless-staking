@@ -19,3 +19,28 @@ export function latestJoins (joins: Join[]): Join[] {
   }
   return [...latest.values()].sort((a, b) => a.createdAt - b.createdAt || compareDocumentIds(a.id, b.id))
 }
+
+export interface JoinHistory {
+  /** The identity's first share document in this pool — when the member joined */
+  firstAt: number
+  /** Its newest document — when the share was last replaced */
+  updatedAt: number
+}
+
+/**
+ * Per identity, when it joined and when its share was last replaced. A top-up or a corrected share is
+ * a new join, so the history is the spread of that identity's documents, not the one on screen.
+ */
+export function joinHistory (joins: Join[]): Map<string, JoinHistory> {
+  const history = new Map<string, JoinHistory>()
+  for (const join of joins) {
+    const entry = history.get(join.ownerId)
+    if (entry == null) {
+      history.set(join.ownerId, { firstAt: join.createdAt, updatedAt: join.createdAt })
+    } else {
+      entry.firstAt = Math.min(entry.firstAt, join.createdAt)
+      entry.updatedAt = Math.max(entry.updatedAt, join.createdAt)
+    }
+  }
+  return history
+}

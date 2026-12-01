@@ -10,16 +10,18 @@ import { useGeneration } from '../../generations'
 import { useOnchainShareOwners, usePoolSummaries, useUsername, useWrite } from '../../hooks/data'
 import { COLLATERAL, MAX_SHARES } from '../../lib/consensus'
 import { formatDash, relativeTime } from '../../lib/format'
+import { joinHistory } from '../../lib/joins'
 import { lockEntryOf, packingProblems } from '../../lib/lockEntries'
 import { useNetwork } from '../../lib/network'
 import { canRelock } from '../../lib/relock'
-import { onchainOwnerProblems, rewardSharePercent, selectionProblems, shareOwnerConflicts, shareProblems } from '../../lib/rules'
+import { onchainOwnerProblems, rewardSharePercent, selectionProblems, shareOwnerConflicts, shareProblems, spentProblems } from '../../lib/rules'
 import { useSettings } from '../../lib/settings'
 import { sharesForRelock } from '../../lib/status'
 import type { Join, Outpoint, Prevout } from '../../lib/types'
 import { useWallet } from '../../wallet/WalletContext'
 import { Dash, FillBar, IdentityChip, YouTag } from '../bits'
 import { parseOutpoint } from '../JoinDialog'
+import { TxLinks } from '../TxLinks'
 import { errorMessage, useToast } from '../Toast'
 import { cn, EmptyState, KeyValue, KeyValueList, Notice } from '../ui'
 import { poolRole } from './role'
@@ -67,10 +69,25 @@ function poolCanRelock (state: PoolState, isCreator: boolean): boolean {
   })
 }
 
+function ShareDates ({ firstAt, updatedAt }: { firstAt: number, updatedAt: number }): ReactNode {
+  const first = new Date(firstAt).toLocaleString('en-US')
+  const updated = new Date(updatedAt).toLocaleString('en-US')
+  return (
+    <span
+      className='text-tag text-muted'
+      title={updatedAt > firstAt ? `Joined ${first} · share replaced ${updated}` : `Joined ${first}`}
+    >
+      joined {relativeTime(firstAt)}
+      {updatedAt > firstAt && ` · updated ${relativeTime(updatedAt)}`}
+    </span>
+  )
+}
+
 function JoinList ({ state }: { state: PoolState }): ReactNode {
   const { activeIdentity } = useWallet()
   const [open, setOpen] = useState<string | null>(null)
   const { problems, unavailable } = useShareProblems(state, state.joins)
+  const history = joinHistory(state.allJoins)
   if (state.joins.length === 0) return <EmptyState title='No shares yet'>Be the first to take a share in this pool.</EmptyState>
   return (
     <div className='flex flex-col gap-4'>
@@ -78,14 +95,17 @@ function JoinList ({ state }: { state: PoolState }): ReactNode {
     <ul className='divide-y divide-line/70'>
       {state.joins.map(join => {
         const bad = problems.get(join.id) ?? []
+        const dates = history.get(join.ownerId) ?? { firstAt: join.createdAt, updatedAt: join.createdAt }
         return (
         <li key={join.id} className={cn('py-3', bad.length > 0 && 'bg-red-soft/40 px-3')}>
           <div className='flex flex-wrap items-center justify-between gap-3'>
-            <MemberIdentity id={join.ownerId} active={join.ownerId === activeIdentity} />
+            <span className='flex min-w-0 flex-col gap-1'>
+              <MemberIdentity id={join.ownerId} active={join.ownerId === activeIdentity} />
+              <ShareDates firstAt={dates.firstAt} updatedAt={dates.updatedAt} />
+            </span>
             <div className='flex items-center gap-3'>
               <div className='text-right'>
                 <div className='font-bold'><Dash duffs={join.amount} /></div>
-                <div className='text-tag text-muted'>joined {relativeTime(join.createdAt)}</div>
               </div>
               <Button size='sm' onClick={() => setOpen(open === join.id ? null : join.id)}>
                 {open === join.id ? 'Hide details' : 'Details'}
@@ -167,9 +187,10 @@ function useShareProblems (state: PoolState, joins: Join[]): { problems: Map<str
       scriptNetwork,
       onchain.data?.ok === true ? onchain.data.owners : new Map(),
       // A registered pool's own share keys are in the masternode list under its registration
-      state.regTx?.txid ?? state.finalTx?.txid
+      state.regTx?.txid ?? state.finalTx?.txid,
+      state.spentInputs
     ),
-    [state.pool, joins, scriptNetwork, onchain.data, state.regTx, state.finalTx]
+    [state.pool, joins, scriptNetwork, onchain.data, state.regTx, state.finalTx, state.spentInputs]
   )
   const unavailable = onchain.data == null || onchain.data.ok
     ? null
@@ -198,7 +219,7 @@ function ProblemLines ({ problems }: { problems: string[] }): ReactNode {
   if (problems.length === 0) return null
   return (
     <ul className='mt-1.5 flex flex-col gap-0.5 text-tag text-red-ink'>
-      {problems.map(problem => <li key={problem}>· {problem}</li>)}
+      {problems.map(problem => <li key={problem}>· <TxLinks text={problem} /></li>)}
     </ul>
   )
 }
@@ -248,10 +269,17 @@ function LockSelector ({ state, relock = false, onCancel, onPublished }: { state
   const { notify } = useToast()
   // The lock to start from; a re-lock supersedes it, and a released lock still seeds the selection
   const previous = state.lock ?? state.releasedLock
-  const [selected, setSelected] = useState<string[]>(relock && previous != null
+  // A join whose committed coin was spent can never register, so it cannot be picked at all — the
+  // roster shows why, and the checkbox stays disabled instead of failing later at broadcast
+  const spentJoinIds = new Set(state.joins
+    .filter(join => join.inputs.some(outpoint => state.spentInputs.has(`${outpoint.txid}:${outpoint.vout}`)))
+    .map(join => join.id))
+  const [selected, setSelected] = useState<string[]>((relock && previous != null
     ? sharesForRelock(previous, state.joins, state.allJoins)
-    : [])
+    : []).filter(id => !spentJoinIds.has(id)))
   const [confirming, setConfirming] = useState(false)
+  // One member's share expanded at a time, the same Details the rosters show
+  const [details, setDetails] = useState<string | null>(null)
   const creatorPays = state.pool.feePayer === 'creator'
   const [feeUtxos, setFeeUtxos] = useState<string[]>(
     // A re-lock reuses the fee inputs the creator already committed — retyping them would be a trap,
@@ -320,6 +348,8 @@ function LockSelector ({ state, relock = false, onCancel, onPublished }: { state
         ...selectionProblems(state.pool, chosen),
         ...chosenWarnings,
         ...(onchain.data?.ok === true ? onchainOwnerProblems(chosen, onchain.data.owners) : []),
+        // A spent coin cannot be locked: the selection would be dead before anyone signs
+        ...spentProblems(chosen, state.spentInputs),
         ...lockedConflicts.map(c => `${c.address} is already a share owner in ${c.poolName}, which has locked its shares`),
         // The mock backend's share addresses are placeholders, so only real data can be packed
         ...(entries != null && backend.mode === 'live' ? packingProblems(entries, network) : []),
@@ -328,6 +358,7 @@ function LockSelector ({ state, relock = false, onCancel, onPublished }: { state
       ])]
     : []
   const ready = chosen.length > 0 && problems.length === 0 && funding.data != null && !funding.isFetching
+  const history = joinHistory(state.allJoins)
 
   const toggle = (id: string): void => {
     setSelected(list => list.includes(id) ? list.filter(x => x !== id) : [...list, id])
@@ -381,30 +412,58 @@ function LockSelector ({ state, relock = false, onCancel, onPublished }: { state
           const index = selected.indexOf(join.id)
           const banned = settings.banList.includes(join.ownerId)
           const bad = shareWarnings.get(join.id) ?? []
+          const spent = spentJoinIds.has(join.id)
           return (
             <li key={join.id}>
               <label className={cn(
-                'flex cursor-pointer items-center gap-3 rounded-2xl border px-4 py-3 transition-colors',
-                bad.length > 0 ? 'border-red-ink/50 bg-red-soft/30' : index >= 0 ? 'border-brand bg-brand-soft' : 'border-line/70 hover:border-brand/50',
+                'flex items-center gap-3 rounded-2xl border px-4 py-3 transition-colors',
+                spent ? 'cursor-not-allowed bg-surface-2/60 opacity-70' : 'cursor-pointer',
+                !spent && bad.length > 0 ? 'border-red-ink/50 bg-red-soft/30' : !spent && index < 0 ? 'border-line/70 hover:border-brand/50' : index >= 0 && 'border-brand bg-brand-soft',
                 banned && index < 0 && 'opacity-60'
               )}
               >
-                <input type='checkbox' className='size-4 accent-[var(--brand)]' checked={index >= 0} onChange={() => toggle(join.id)} />
+                <input type='checkbox' className='size-4 accent-[var(--brand)]' checked={index >= 0} disabled={spent} onChange={() => toggle(join.id)} />
                 <span className='flex size-7 shrink-0 items-center justify-center rounded-full bg-surface text-tag font-bold'>
                   {index >= 0 ? index + 1 : ''}
                 </span>
                 <div className='min-w-0 flex-1'>
-                  <IdentityChip id={join.ownerId} size='sm' suffix={banned ? <span className='rounded-full bg-red-soft px-2 py-0.5 text-tag text-red-ink'>Banned</span> : null} />
-                  <div className='mt-0.5 text-tag text-muted'>joined {relativeTime(join.createdAt)}</div>
+                  <IdentityChip
+                    id={join.ownerId}
+                    size='sm'
+                    suffix={(
+                      <>
+                        {spent && <span className='rounded-full bg-red-soft px-2 py-0.5 text-tag text-red-ink'>Coin spent</span>}
+                        {banned && <span className='rounded-full bg-red-soft px-2 py-0.5 text-tag text-red-ink'>Banned</span>}
+                      </>
+                    )}
+                  />
+                  <div className='mt-0.5'>
+                    <ShareDates
+                      firstAt={history.get(join.ownerId)?.firstAt ?? join.createdAt}
+                      updatedAt={history.get(join.ownerId)?.updatedAt ?? join.createdAt}
+                    />
+                  </div>
                 </div>
-                <div className='text-right'>
-                  <div className='font-bold'><Dash duffs={join.amount} /></div>
+                <div className='flex items-center gap-2'>
+                  <span className='font-bold'><Dash duffs={join.amount} /></span>
+                  {/* Inside a label a click would toggle the checkbox, so the button stops it */}
+                  <Button
+                    size='sm'
+                    onClick={e => {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      setDetails(details === join.id ? null : join.id)
+                    }}
+                  >
+                    {details === join.id ? 'Hide' : 'Details'}
+                  </Button>
                   <button type='button' className='text-tag text-muted hover:text-red-ink' onClick={e => { e.preventDefault(); toggleBan(join.ownerId) }}>
                     {banned ? 'Unban' : 'Ban'}
                   </button>
                 </div>
               </label>
               <ProblemLines problems={bad} />
+              {details === join.id && <div className='mt-3'><ShareDetails join={join} prevouts={state.prevouts} /></div>}
             </li>
           )
         })}
@@ -507,6 +566,7 @@ function LockedMembers ({ state, onRelock }: { state: PoolState, onRelock?: () =
   const showSigning = state.status === 'SIGNING'
   const toggle = (id: string): void => setOpen(open === id ? null : id)
   const { problems, unavailable } = useShareProblems(state, [...state.members.map(m => m.join), ...others])
+  const history = joinHistory(state.allJoins)
 
   return (
     <div className='flex flex-col gap-6'>
@@ -521,16 +581,22 @@ function LockedMembers ({ state, onRelock }: { state: PoolState, onRelock?: () =
               <div className='flex flex-wrap items-center justify-between gap-3'>
                 <span className='flex min-w-0 items-start gap-3'>
                   <span className='w-5 text-small text-muted'>{m.shareIndex + 1}</span>
-                  {/* The signature badges sit under the identity: beside it they crowd the name and the
+                  {/* Signing state and dates sit under the identity: beside it they crowd the name and the
                       copy control on a narrow window */}
                   <span className='flex min-w-0 flex-col gap-1.5'>
                     <MemberIdentity id={m.join.ownerId} active={m.join.ownerId === activeIdentity} />
-                    {showSigning && (
-                      <span className='flex gap-1.5'>
-                        <Tick done={m.consent != null} label='Consent' />
-                        <Tick done={m.funding != null} label='Funding' />
-                      </span>
-                    )}
+                    <span className='flex flex-wrap items-center gap-x-2 gap-y-1'>
+                      {showSigning && (
+                        <>
+                          <Tick done={m.consent != null} label='Consent' />
+                          <Tick done={m.funding != null} label='Funding' />
+                        </>
+                      )}
+                      <ShareDates
+                        firstAt={history.get(m.join.ownerId)?.firstAt ?? m.join.createdAt}
+                        updatedAt={history.get(m.join.ownerId)?.updatedAt ?? m.join.createdAt}
+                      />
+                    </span>
                   </span>
                 </span>
                 <span className='flex items-center gap-4'>
@@ -557,7 +623,13 @@ function LockedMembers ({ state, onRelock }: { state: PoolState, onRelock?: () =
               return (
               <li key={join.id} className={cn('py-2.5', bad.length > 0 && 'bg-red-soft/40 px-3')}>
                 <div className='flex items-center justify-between gap-3'>
-                  <MemberIdentity id={join.ownerId} active={join.ownerId === activeIdentity} />
+                  <span className='flex min-w-0 flex-col gap-1'>
+                    <MemberIdentity id={join.ownerId} active={join.ownerId === activeIdentity} />
+                    <ShareDates
+                      firstAt={history.get(join.ownerId)?.firstAt ?? join.createdAt}
+                      updatedAt={history.get(join.ownerId)?.updatedAt ?? join.createdAt}
+                    />
+                  </span>
                   <span className='flex items-center gap-3'>
                     <Dash duffs={join.amount} className='text-small font-semibold' />
                     <Button size='sm' onClick={() => toggle(join.id)}>{open === join.id ? 'Hide' : 'Details'}</Button>

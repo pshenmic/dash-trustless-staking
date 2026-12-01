@@ -4,6 +4,7 @@ import {
 import { decodeAddress } from './address'
 import { isOperatorKeyPoint } from './bls'
 import { formatDash } from './format'
+import type { Spend } from './spent'
 import type { Duffs, FeePayer, Join, Pool } from './types'
 
 /*
@@ -357,13 +358,6 @@ export function onchainOwnerProblems (joins: Join[], owners: Map<string, string>
   })
 }
 
-/** Fee split: floor for every member, remainder to the last (DESIGN.md §6) */
-export function feeShares (fee: Duffs, members: number): Duffs[] {
-  if (members <= 0) return []
-  const each = Math.floor(fee / members)
-  return Array.from({ length: members }, (_, i) => i === members - 1 ? fee - each * (members - 1) : each)
-}
-
 /**
  * Split an amount across shares proportionally to their collateral amounts: sequential floor,
  * remainder to the last entry (SplitAmountByShares in Dash Core). Used for owner rewards.
@@ -420,17 +414,34 @@ export function previewUnilateralDissolve (
 }
 
 /**
+ * Committed coins the address index has seen spent. A lock that names one of these can never be
+ * mined — the node rejects the registration — and no document can reveal it, so this is the only
+ * early warning there is. An empty map is not proof the coins are still there.
+ */
+export function spentProblems (joins: Join[], spent: ReadonlyMap<string, Spend>): string[] {
+  return joins.flatMap((join, i) => join.inputs.flatMap(outpoint => {
+    const spend = spent.get(`${outpoint.txid}:${outpoint.vout}`)
+    if (spend == null) return []
+    return [
+      `Share ${i + 1}'s committed coin ${outpoint.txid}:${outpoint.vout} was spent in ${spend.txid}, so this registration cannot be mined`
+    ]
+  }))
+}
+
+/**
  * The lock's rules, charged to the shares that break them. `selectionProblems` answers "can this set
  * lock?", which is what gates the button; this answers "which member is wrong, and why", so the roster
  * can point at the culprit. `onchainOwners` is the live owner-address → proTxHash map, empty when
- * unknown; `ownProTxHash` is the pool's own registration, whose keys are not a conflict.
+ * unknown; `ownProTxHash` is the pool's own registration, whose keys are not a conflict; `spent` names
+ * the committed outpoints the index saw consumed.
  */
 export function shareProblems (
   pool: Pool,
   joins: Join[],
   network?: 'testnet' | 'mainnet',
   onchainOwners: ReadonlyMap<string, string> = new Map(),
-  ownProTxHash?: string
+  ownProTxHash?: string,
+  spent: ReadonlyMap<string, Spend> = new Map()
 ): Map<string, string[]> {
   const found = new Map<string, Set<string>>()
   const add = (id: string, message: string): void => {
@@ -452,6 +463,12 @@ export function shareProblems (
     if (join.ownerAddress === pool.votingAddress) add(join.id, 'Owner address is the pool voting address')
     const onchainOwner = onchainOwners.get(join.ownerAddress)
     if (onchainOwner != null && onchainOwner !== ownProTxHash) add(join.id, 'Owner address already belongs to a registered masternode')
+    for (const outpoint of join.inputs) {
+      const spend = spent.get(`${outpoint.txid}:${outpoint.vout}`)
+      if (spend != null) {
+        add(join.id, `Committed coin ${outpoint.txid}:${outpoint.vout} was spent in ${spend.txid}`)
+      }
+    }
     collect(owners, join.ownerAddress, join.id)
     collect(refunds, join.refundAddress, join.id)
     collect(identities, join.ownerId, join.id)

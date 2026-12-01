@@ -70,6 +70,12 @@ export function scriptToAddress (script: Uint8Array, network: Network): string |
   return null
 }
 
+/** The same, for a stored previous output, whose script arrives as hex */
+export function scriptHexToAddress (script: string, network: Network): string | null {
+  if (!/^([0-9a-fA-F]{2})+$/.test(script)) return null
+  return scriptToAddress(Uint8Array.from(script.match(/../g) ?? [], pair => parseInt(pair, 16)), network)
+}
+
 /** The 20-byte key ID behind a P2PKH address */
 export function addressToKeyId (address: string, network: Network): Uint8Array {
   const decoded = decodeAddress(address, network)

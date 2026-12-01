@@ -1,5 +1,5 @@
 import { COLLATERAL, MIN_SHARES } from '../lib/consensus'
-import { joinProblems, onchainOwnerProblems, poolTermProblems, selectionProblems } from '../lib/rules'
+import { joinProblems, onchainOwnerProblems, poolTermProblems, selectionProblems, spentProblems } from '../lib/rules'
 import { finalTxProblems } from '../lib/preflight'
 import { clearDissolution, pendingDissolution } from '../lib/pendingDissolution'
 import {
@@ -18,7 +18,9 @@ import {
   type GovernanceStats, type ProposalStats
 } from '../lib/governanceStats'
 import { HOSTING_VOTING_ADDRESS } from '../hosting'
-import { dashscanHost, fetchMasternodeOwnerRows } from './dashscan'
+import { dashscanHost, fetchAddressTransactions, fetchMasternodeOwnerRows } from './dashscan'
+import { scriptHexToAddress } from '../lib/address'
+import { findSpends, type Spend } from '../lib/spent'
 import { backend } from './index'
 import { outpointKey, type PlatformSource, type RegistrationTx } from './types'
 
@@ -286,6 +288,8 @@ export interface PoolState {
   operatorKey: OperatorKeyUsage
   /** Prevout scripts and values of every member input, for checking and making funding signatures */
   prevouts: Map<string, Prevout | null>
+  /** Committed outpoints the address index has seen spent, by `txid:vout` — a lock naming one can never register */
+  spentInputs: Map<string, Spend>
   /** Blocks broadcasting: unsigned inputs, wrong collateral, uncovered outputs */
   broadcastProblems: string[]
   /** What this page wanted to read and could not, so its status may be incomplete */
@@ -403,9 +407,23 @@ export async function fetchPoolState (poolId: string, preloaded?: Pool | null, p
   const base: PoolState = {
     pool, joins, allJoins: validJoins, lock, locks: poolLocks(pool, locks), releasedLock, releases: ownerReleases, members: [], feeFunding: null, lockProblems: termProblems, registration: null, finalTx: null,
     regTx: null, masternode: null, registeredHeight: null, height, status: 'NEW', dissolutionTxid: null, stage: null,
-    consentCount: 0, fundingCount: 0, operatorKey: { masternode: null, otherPools: [] }, prevouts: new Map(), broadcastProblems: [], dataGaps: []
+    consentCount: 0, fundingCount: 0, operatorKey: { masternode: null, otherPools: [] }, prevouts: new Map(), spentInputs: new Map(), broadcastProblems: [], dataGaps: []
   }
-  if (lock == null) return { ...base, operatorKey: await fetchOperatorKeyUsage(pool.operatorPubKey, pool.id, undefined, platform), prevouts: new Map() }
+  if (lock == null) {
+    // A released pool is back to taking shares, and the coins that just failed the round must stay
+    // flagged — replacing them is the whole reason the lock was withdrawn. A pool that never locked
+    // pays nothing for this: commitment only happens at a lock, and this costs a read per coin.
+    const released = releasedLock != null
+    const prevouts = released ? await fetchPrevouts(joins) : new Map<string, Prevout | null>()
+    const spentInputs = released ? await fetchSpentInputs(prevouts) : new Map<string, Spend>()
+    return {
+      ...base,
+      operatorKey: await fetchOperatorKeyUsage(pool.operatorPubKey, pool.id, undefined, platform),
+      prevouts,
+      spentInputs: spentInputs ?? new Map(),
+      dataGaps: spentInputs == null ? ['Dashscan could not be read, so spent coins were not checked.'] : []
+    }
+  }
 
   const feeInputs = pool.feePayer === 'creator' ? lock.feeInputs ?? [] : []
   const resolved = lockMembers(lock, validJoins)
@@ -434,6 +452,15 @@ export async function fetchPoolState (poolId: string, preloaded?: Pool | null, p
         ? 'The masternode list never finished syncing, so share owner keys were not checked.'
         : 'Dashscan could not be read, so share owner keys were not checked.']
     : []
+
+  // A spent committed coin is invisible to DAPI, so the address index is the only early warning.
+  // A failed read is a gap, never a clean bill of health.
+  const spentInputs = await fetchSpentInputs(prevouts)
+  if (spentInputs == null) {
+    dataGaps.push('Dashscan could not be read, so spent coins were not checked.')
+  } else {
+    lockProblems.push(...spentProblems(present, spentInputs))
+  }
 
   // A lock that selected no valid join has no shared ProRegTx to build; consentHash() is only defined
   // for one, so leave the registration absent and let lockProblems explain the state.
@@ -535,6 +562,7 @@ export async function fetchPoolState (poolId: string, preloaded?: Pool | null, p
     fundingCount: members.filter(m => m.funding != null).length,
     operatorKey,
     prevouts,
+    spentInputs: spentInputs ?? new Map(),
     broadcastProblems,
     dataGaps
   }
@@ -551,6 +579,38 @@ export async function fetchPrevouts (joins: Join[], extra: Outpoint[] = []): Pro
   const outpoints = [...joins.flatMap(j => j.inputs), ...extra]
   const prevouts = await Promise.all(outpoints.map(async o => await chain.getPrevout(o)))
   return new Map(outpoints.map((o, i) => [outpointKey(o), prevouts[i]]))
+}
+
+/**
+ * Which committed outpoints the address index has seen spent. Null when the index could not be read —
+ * the caller must say so instead of leaving the coins looking fine.
+ *
+ * One read per distinct funding address, newest 400 transactions each; a spend older than that on a
+ * very busy address is missed, which is why the answer is only ever used to *report* a spend.
+ */
+async function fetchSpentInputs (prevouts: Map<string, Prevout | null>): Promise<Map<string, Spend> | null> {
+  if (backend.mode !== 'live' || prevouts.size === 0) return new Map()
+
+  const byAddress = new Map<string, Outpoint[]>()
+  for (const [key, prevout] of prevouts) {
+    if (prevout == null) continue
+    const address = scriptHexToAddress(prevout.script, 'testnet')
+    if (address == null) continue
+    const [txid, vout] = key.split(':')
+    byAddress.set(address, [...(byAddress.get(address) ?? []), { txid, vout: Number(vout) }])
+  }
+  if (byAddress.size === 0) return new Map()
+
+  const host = dashscanHost('testnet')
+  try {
+    const results = await Promise.all([...byAddress].map(async ([address, outpoints]) =>
+      findSpends(await fetchAddressTransactions(host, address, 0, 4), outpoints)))
+    const spent = new Map<string, Spend>()
+    for (const result of results) for (const [key, spend] of result) spent.set(key, spend)
+    return spent
+  } catch {
+    return null
+  }
 }
 
 export interface CreatorProfile {
