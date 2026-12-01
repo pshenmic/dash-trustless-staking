@@ -142,17 +142,20 @@ export function PoolsPage (): ReactNode {
               aria-label='Search pools'
             />
           </div>
-          <Select
-            size='sm'
-            value={sort}
-            onChange={v => setSort(v as Sort)}
-            options={[
-              { value: 'newest', label: 'Newest' },
-              { value: 'filled', label: 'Most funded' },
-              { value: 'fee', label: 'Lowest operator fee' }
-            ]}
-            className={cn('w-44 shrink-0 sm:w-52', view === 'table' && 'hidden')}
-          />
+           {/* The table sorts from its own headers, so the dropdown would be a dead control there */}
+          {view === 'cards' && (
+            <Select
+              size='sm'
+              value={sort}
+              onChange={v => setSort(v as Sort)}
+              options={[
+                { value: 'newest', label: 'Newest' },
+                { value: 'filled', label: 'Most funded' },
+                { value: 'fee', label: 'Lowest operator fee' }
+              ]}
+              className='w-44 shrink-0 sm:w-52'
+            />
+          )}
           {/* The same list two ways: icons only, so the switch never competes with the filter chips */}
           <div className='flex shrink-0 rounded-full border border-line bg-surface p-0.5' role='group' aria-label='Pool layout'>
             <ViewButton active={view === 'cards'} label='Show pools as cards' onClick={() => chooseView('cards')}>
