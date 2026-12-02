@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { inject } from '@vercel/analytics'
 import { ThemeProvider } from 'dash-ui-kit/react'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -8,6 +9,8 @@ import { ToastProvider } from './components/Toast'
 import { SettingsProvider } from './lib/settings'
 import { WalletProvider } from './wallet/WalletContext'
 import './index.css'
+
+inject()
 
 const queryClient = new QueryClient({
   defaultOptions: {
