@@ -172,4 +172,12 @@ body {
     outline: 2px solid var(--brand);
     outline-offset: 2px;
   }
+
+  /*
+   * The kit's dialog close icon carries color="#0C1C33" on the <svg> itself, so the button's theme
+   * colour never reaches it and the navy cross vanishes on the dark dialog surface. Let it inherit.
+   */
+  [role='dialog'] button:has(> .sr-only) svg {
+    color: inherit;
+  }
 }

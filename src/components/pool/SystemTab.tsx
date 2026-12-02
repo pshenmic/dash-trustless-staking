@@ -1,4 +1,4 @@
-import { Dialog } from 'dash-ui-kit/react'
+import { Dialog, Tooltip } from 'dash-ui-kit/react'
 import { Button } from '../Button'
 import { useState, type ReactNode } from 'react'
 import { backend } from '../../data'
@@ -23,12 +23,29 @@ export function SystemTab ({ state, member }: { state: PoolState, member: Member
   const live = state.status !== 'DISSOLVED'
   const inEarlyPeriod = live && state.registeredHeight != null &&
     state.height - state.registeredHeight < state.pool.earlyPeriodBlocks
-  const canDissolve = state.status !== 'SIGNING' && state.status !== 'DISSOLVED' && state.status !== 'DISSOLVING'
+  // A dissolution spends a registered masternode's collateral, so the registration has to be mined;
+  // a locked pool that never broadcast one (an ERROR round, say) has nothing to dissolve yet
+  const canDissolve = state.registeredHeight != null && state.status !== 'DISSOLVED' && state.status !== 'DISSOLVING'
+  // Where the status itself explains the disabled button, rather than the missing registration
+  const dissolveNote = state.status === 'DISSOLVED'
+    ? 'This pool is already dissolved.'
+    : state.status === 'DISSOLVING'
+      ? 'A dissolution is already broadcast and confirming. Refunds arrive when it is mined.'
+      : null
+  const dissolveButton = (
+    <Button
+      colorScheme='red'
+      variant='outline'
+      size='md'
+      disabled={!canDissolve}
+      onClick={() => setDissolveOpen(true)}
+    >
+      Dissolve the pool…
+    </Button>
+  )
 
   return (
     <div className='flex flex-col gap-6'>
-      <ReleaseSection state={state} />
-
       {member != null && (
       <>
       <div className='rounded-2xl bg-surface-2 p-4'>
@@ -43,7 +60,7 @@ export function SystemTab ({ state, member }: { state: PoolState, member: Member
         <div>
           <h3 className='text-small font-bold'>Leave the pool</h3>
           <p className='mt-1 text-small text-muted'>
-            A unilateral dissolution refunds every member to their own refund address and ends the masternode. It needs
+            A unilateral dissolution refunds every member to their own refund address and ends the pool. It needs
             nobody else’s permission and is authorised by your share owner key alone.
           </p>
         </div>
@@ -67,30 +84,29 @@ export function SystemTab ({ state, member }: { state: PoolState, member: Member
         )}
 
         <div>
-          <Button
-            colorScheme='red'
-            variant='outline'
-            size='md'
-            disabled={!canDissolve}
-            onClick={() => setDissolveOpen(true)}
-          >
-            Dissolve the masternode…
-          </Button>
-          {!canDissolve && (
-            <p className='mt-1 text-small text-muted'>
-              {state.status === 'DISSOLVED'
-                ? 'This pool is already dissolved.'
-                : state.status === 'DISSOLVING'
-                  ? 'A dissolution is already broadcast and confirming. Refunds arrive when it is mined.'
-                  : 'The masternode is not registered yet.'}
-            </p>
-          )}
+          {dissolveNote != null
+            ? (
+              <>
+                {dissolveButton}
+                <p className='mt-1 text-small text-muted'>{dissolveNote}</p>
+              </>
+              )
+            : state.registeredHeight == null
+              ? (
+                // A disabled button takes no pointer events, so the tooltip hangs on a wrapper instead
+                <Tooltip content='The pool is not registered yet.'>
+                  <span className='inline-flex'>{dissolveButton}</span>
+                </Tooltip>
+                )
+              : dissolveButton}
         </div>
       </section>
 
       <DissolveDialog state={state} member={member} open={dissolveOpen} onOpenChange={setDissolveOpen} />
       </>
       )}
+
+      <ReleaseSection state={state} />
     </div>
   )
 }
@@ -141,14 +157,15 @@ function ReleaseSection ({ state }: { state: PoolState }): ReactNode {
   return (
     <section className='flex flex-col gap-3'>
       <div>
-        <h3 className='text-small font-bold'>Withdraw the lock</h3>
-        <p className='mt-1 text-small text-muted'>
-          Withdraws this lock so members can fix their coins or shares. Nothing has been broadcast — you lock again
-          when they are done.
-        </p>
-      </div>
-      <div>
-        <Button size='md' onClick={() => setOpen(true)}>Release the pool</Button>
+        <Button
+          colorScheme='gray'
+          variant='outline'
+          size='md'
+          className='border-orange! text-orange-ink! hover:bg-orange-soft!'
+          onClick={() => setOpen(true)}
+        >
+          Release the pool…
+        </Button>
       </div>
 
       <Dialog
