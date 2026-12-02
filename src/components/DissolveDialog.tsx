@@ -83,14 +83,14 @@ export function DissolveDialog ({ state, member, open, onOpenChange }: Props): R
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title='Dissolve this masternode'
+      title='Dissolve this pool'
       maxWidth='xl'
       horizontalMargin={12}
       className='max-h-[92dvh] overflow-y-auto !rounded-3xl dark:!border-line dark:!bg-surface'
     >
       <div className='flex flex-col gap-5'>
         <p className='text-small text-muted'>
-          Dissolving ends the masternode for everyone: every member gets their principal back to their refund
+          Dissolving ends the pool for everyone: every member gets their principal back to their refund
           address. You don’t need anyone’s permission.
         </p>
 
@@ -192,7 +192,7 @@ export function DissolveDialog ({ state, member, open, onOpenChange }: Props): R
             error={verdict != null && !verdict.ok}
             success={signedValid}
           />
-          {signedValid && <div className='mt-1.5 text-small text-mint-ink'>Valid unilateral dissolution of this masternode</div>}
+          {signedValid && <div className='mt-1.5 text-small text-mint-ink'>Valid unilateral dissolution of this pool</div>}
           {verdict != null && !verdict.ok && (
             <ul className='mt-1.5 flex flex-col gap-1 text-small text-red-ink'>
               {verdict.findings.map(f => <li key={f}>{f}</li>)}

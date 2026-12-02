@@ -1,4 +1,4 @@
-import { Dialog, ProgressStepBar } from 'dash-ui-kit/react'
+import { ProgressStepBar } from 'dash-ui-kit/react'
 import { Button } from '../Button'
 import { useEffect, useState, type ReactNode } from 'react'
 import { backend } from '../../data'
@@ -8,7 +8,6 @@ import { useGeneration } from '../../generations'
 import { COLLATERAL } from '../../lib/consensus'
 import { formatDash } from '../../lib/format'
 import { useNetwork } from '../../lib/network'
-import { canReleaseLock } from '../../lib/release'
 import { canRelock } from '../../lib/relock'
 import { shareProblems } from '../../lib/rules'
 import { poolErrorCause } from '../../lib/status'
@@ -43,7 +42,6 @@ export function ActionPanel ({ state, onShowMembers, onRelock }: { state: PoolSt
       )}
       {/* Outside the status branches on purpose: a pool blocked by a moved coin is the one that needs
           its lock withdrawn, and that pool reads ERROR, not SIGNING */}
-      <ReleaseLock state={state} />
       {role.me == null && <ConnectPrompt />}
     </Card>
   )
@@ -328,81 +326,6 @@ function SigningActions ({ state, onRelock }: { state: PoolState, onRelock: () =
         </Notice>
       )}
     </>
-  )
-}
-
-/**
- * Withdrawing a lock, offered whenever one is live and its registration is not mined — including an
- * ERROR pool, which is exactly the case that needs it: a member's coin moved, so the current round can
- * never register, and the creator must release before anyone can replace a share.
- */
-function ReleaseLock ({ state }: { state: PoolState }): ReactNode {
-  const { activeIdentity } = useWallet()
-  const { notify } = useToast()
-  const role = poolRole(state, activeIdentity)
-  const [open, setOpen] = useState(false)
-
-  // Only the pool owner may withdraw a lock, and only before the registration is broadcast: once the
-  // ProRegTx is out (mempool or mined) the shares are committed and a release would lie about the state
-  const canRelease = canReleaseLock({
-    supported: backend.platform.createRelease != null,
-    isCreator: role.isCreator,
-    hasLock: state.lock != null,
-    broadcast: state.regTx != null
-  })
-  const release = useWrite(async () => {
-    if (activeIdentity == null) throw new Error('Connect your identity first')
-    if (state.lock == null || backend.platform.createRelease == null) throw new Error('This contract cannot release a lock')
-    // The extension signs through a popup; if it never answers the dialog would sit on "Releasing…" forever
-    return await Promise.race([
-      backend.platform.createRelease(activeIdentity, { poolId: state.pool.id, lockId: state.lock.id }),
-      new Promise<never>((_, reject) => setTimeout(
-        () => reject(new Error('The extension did not answer. Approve the request in its popup, or check that it is unlocked, then try again.')),
-        120_000
-      ))
-    ])
-  })
-
-  if (!canRelease) return null
-
-  const publish = (): void => {
-    release.mutate(undefined, {
-      onSuccess: () => {
-        setOpen(false)
-        notify('Pool released. Members can replace their shares, then you lock again.')
-      },
-      onError: e => notify(errorMessage(e), 'error')
-    })
-  }
-
-  return (
-    <div className='flex flex-col gap-1.5 border-t border-line/60 pt-4'>
-      <Button size='md' onClick={() => setOpen(true)}>Release the pool</Button>
-      <span className='text-small text-muted'>
-        Withdraws this lock so members can fix their coins or shares. Nothing has been broadcast — you lock again when
-        they are done.
-      </span>
-
-      <Dialog
-        open={open}
-        onOpenChange={setOpen}
-        title='Release the pool?'
-        maxWidth='md'
-        horizontalMargin={12}
-        className='!rounded-3xl dark:!border-line dark:!bg-surface'
-      >
-        <div className='flex flex-col gap-4 text-small'>
-          <p className='text-muted'>
-            The lock stops counting and the pool opens again. Members can replace their shares, then you select the
-            members and lock once more — every signature from this round becomes irrelevant, and nothing has been
-            broadcast, so no coins move.
-          </p>
-          <Button colorScheme='brand' size='md' onClick={publish} disabled={release.isPending}>
-            {release.isPending ? 'Releasing…' : 'Release the pool'}
-          </Button>
-        </div>
-      </Dialog>
-    </div>
   )
 }
 

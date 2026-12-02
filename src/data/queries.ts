@@ -553,12 +553,19 @@ export async function fetchPoolState (poolId: string, preloaded?: Pool | null, p
     : txBuilder.buildRegistration(pool, present, inputValues, feeInputs, lock.feeChangeAddress)
   if (registration != null) lockProblems.push(...registration.problems)
 
+  // Anyone can publish a document naming this lockId, so a signature only counts when its owner is a
+  // member of the lock (and the fee one only from the pool owner). Everything else is ignored.
+  const memberIds = new Set(present.map(join => join.ownerId))
+  const memberConsents = consents.filter(c => memberIds.has(c.ownerId))
+  const memberFundings = fundings.filter(f => memberIds.has(f.ownerId))
+  const ownerFeeFundings = feeFundings.filter(f => f.ownerId === pool.ownerId)
+
   const members: MemberState[] = present.map((join, shareIndex) => ({
     join,
     shareIndex,
     consent: registration == null
       ? null
-      : memberDocument(consents, lock.id, join.ownerId, c => txBuilder.verifyConsent(registration, shareIndex, c.signature)),
+      : memberDocument(memberConsents, lock.id, join.ownerId, c => txBuilder.verifyConsent(registration, shareIndex, c.signature)),
     funding: null
   }))
   // A lock with no usable members has nothing to sign: "every member" must not hold vacuously
@@ -570,11 +577,11 @@ export async function fetchPoolState (poolId: string, preloaded?: Pool | null, p
   // Funding signatures only mean something once every consent is in
   if (allConsented && registration != null) {
     for (const m of members) {
-      m.funding = memberDocument(fundings, lock.id, m.join.ownerId, f => txBuilder.verifyScriptSigs(registration, m.shareIndex, f.scriptSigs, prevouts, joinedHex))
+      m.funding = memberDocument(memberFundings, lock.id, m.join.ownerId, f => txBuilder.verifyScriptSigs(registration, m.shareIndex, f.scriptSigs, prevouts, joinedHex))
     }
   }
   const feeFunding = registration != null && pool.feePayer === 'creator' && allConsented
-    ? memberDocument(feeFundings, lock.id, pool.ownerId, f => txBuilder.verifyFeeScriptSigs(registration, f.scriptSigs, prevouts, joinedHex))
+    ? memberDocument(ownerFeeFundings, lock.id, pool.ownerId, f => txBuilder.verifyFeeScriptSigs(registration, f.scriptSigs, prevouts, joinedHex))
     : null
   const allFunded = allConsented && members.every(m => m.funding != null) && (pool.feePayer !== 'creator' || feeFunding != null)
 

@@ -3,7 +3,7 @@ import {
 } from './consensus'
 import { decodeAddress } from './address'
 import { isOperatorKeyPoint } from './bls'
-import { formatDash } from './format'
+import { formatDash, shortId } from './format'
 import type { Spend } from './spent'
 import type { Duffs, FeePayer, Join, Pool } from './types'
 
@@ -496,4 +496,17 @@ export function shareProblems (
   }
 
   return new Map([...found].map(([id, messages]) => [id, [...messages]]))
+}
+
+/**
+ * A consent or funding document is attributed to the identity that publishes it, so a signature
+ * produced by the right key but published by another identity is silently ignored. Name both sides
+ * before the write instead of after.
+ */
+export function signerProblem (expectedOwnerId: string, activeIdentity: string | null): string | null {
+  if (activeIdentity == null) return 'Log in with the identity that holds this share'
+  if (activeIdentity !== expectedOwnerId) {
+    return `You are signed in as ${shortId(activeIdentity, 6)}, but this share belongs to ${shortId(expectedOwnerId, 6)}. Switch identity to sign.`
+  }
+  return null
 }

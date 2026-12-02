@@ -7,6 +7,7 @@ import { mockSignedFundingHex } from '../data/mock/mockTxBuilder'
 import type { MemberState, PoolState } from '../data/queries'
 import { useWrite } from '../hooks/data'
 import { blocksToDuration, formatBasisPoints, formatDash } from '../lib/format'
+import { signerProblem } from '../lib/rules'
 import { signConsentWithKey } from '../lib/signConsent'
 import { signFeeInputsWithKeys, signFundingWithKeys } from '../lib/signFunding'
 import { scriptToAddress } from '../lib/address'
@@ -57,8 +58,13 @@ export function SignPanel ({ kind, state, member, onFeeSignature }: { kind: Kind
     return backend.tx.verifyFeeScriptSigs(registration, scriptSigs, state.prevouts, txHex) ? hex : null
   }, [kind, onFeeSignature, registration, parsed?.ok, state.pool.feePayer, state.feeFunding, activeIdentity, state.pool.ownerId, state.prevouts, input, txHex])
 
+  // The document is attributed to whoever publishes it, so a signature from the right key under another
+  // identity would be accepted by Drive and then ignored by every reader
+  const signerIssue = signerProblem(member.join.ownerId, activeIdentity)
+
   const publish = useWrite(async () => {
     if (activeIdentity == null || lock == null || parsed == null || !parsed.ok) throw new Error('Nothing to publish')
+    if (signerIssue != null) throw new Error(signerIssue)
     if (kind === 'consent') {
       await backend.platform.createConsent(activeIdentity, { lockId: lock.id, signature: parsed.value as string })
     } else {
@@ -272,8 +278,12 @@ export function SignPanel ({ kind, state, member, onFeeSignature }: { kind: Kind
         </Notice>
       )}
 
+      {signerIssue != null && (
+        <Notice tone='warning' title='This is not the identity that holds this share'>{signerIssue}</Notice>
+      )}
+
       <div className='flex flex-wrap items-center gap-3'>
-        <Button colorScheme='brand' size='md' disabled={parsed?.ok !== true || publish.isPending} onClick={submit}>
+        <Button colorScheme='brand' size='md' disabled={parsed?.ok !== true || publish.isPending || signerIssue != null} onClick={submit}>
           {publish.isPending ? 'Publishing…' : kind === 'consent' ? 'Publish consent' : 'Publish signatures'}
         </Button>
         {backend.mode === 'mock' && (
@@ -360,8 +370,12 @@ export function FeeFundingPanel ({ state, prefill }: { state: PoolState, prefill
       : { ok: false, error: 'The fee input signatures do not verify against this transaction' }
   }, [input, registration, joinedHex, state.prevouts])
 
+  // The fee document is attributed to the pool owner, so only that identity can publish it
+  const signerIssue = signerProblem(state.pool.ownerId, activeIdentity)
+
   const publish = useWrite(async () => {
     if (activeIdentity == null || lock == null || parsed == null || !parsed.ok) throw new Error('Nothing to publish')
+    if (signerIssue != null) throw new Error(signerIssue)
     await backend.platform.createFeeFunding(activeIdentity, { lockId: lock.id, scriptSigs: parsed.value as string[] })
   })
 
@@ -493,8 +507,12 @@ export function FeeFundingPanel ({ state, prefill }: { state: PoolState, prefill
         )}
       </div>
 
+      {signerIssue != null && (
+        <Notice tone='warning' title='Only the pool owner can publish the fee signature'>{signerIssue}</Notice>
+      )}
+
       <div className='flex flex-wrap items-center gap-3'>
-        <Button colorScheme='brand' size='md' disabled={parsed?.ok !== true || publish.isPending} onClick={submit}>
+        <Button colorScheme='brand' size='md' disabled={parsed?.ok !== true || publish.isPending || signerIssue != null} onClick={submit}>
           {publish.isPending ? 'Publishing…' : 'Publish fee signatures'}
         </Button>
         {backend.mode === 'mock' && (

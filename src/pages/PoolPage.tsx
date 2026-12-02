@@ -184,13 +184,16 @@ export function PoolPage (): ReactNode {
     if (state == null) return
     markSeen({ status: state.status, consents: state.consentCount, fundings: state.fundingCount, members: memberTotal })
   }, [markSeen, state, memberTotal])
+  const isCreator = role?.isCreator === true
   const requested = params.get('tab') === 'overview' ? 'details' : params.get('tab')
   const requestedTab: Tab = TABS.includes(requested as Tab) ? requested as Tab : 'activity'
-  // The System tab only exists for share owners; Governance for any locked pool — choices are Platform
-  // documents, so members can record them while the registration is still waiting for a block. The tab
-  // itself splits on the voting address. A stale or hand-typed link to either falls back to Activity.
+  // The System tab holds the creator's lock withdrawal and a share owner's dissolve, so it exists for
+  // either role; Governance for any locked pool — choices are Platform documents, so members can record
+  // them while the registration is still waiting for a block. The tab itself splits on the voting
+  // address. A stale or hand-typed link to either falls back to Activity.
   const governance = state != null && state.lock != null
-  const tab: Tab = (requestedTab === 'system' && myMember == null) || (requestedTab === 'governance' && !governance) ? 'activity' : requestedTab
+  const system = state != null && (myMember != null || isCreator)
+  const tab: Tab = (requestedTab === 'system' && !system) || (requestedTab === 'governance' && !governance) ? 'activity' : requestedTab
   const setTab = (value: string): void => setParams(p => { p.set('tab', value); return p }, { replace: true })
   // The broadcast step's recovery: land on the members tab with the re-lock selector already open
   const startRelock = (): void => setParams(p => { p.set('tab', 'members'); p.set('relock', '1'); return p }, { replace: true })
@@ -212,7 +215,6 @@ export function PoolPage (): ReactNode {
   if (pool == null) return <Loading label='Loading pool…' />
 
   const creatorMeta = latestCreatorMeta(metas.data ?? [], pool.ownerId)
-  const isCreator = role?.isCreator === true
   const badgeStatus = state?.status ?? preview?.listStatus
   const memberCount = state != null ? (state.lock == null ? state.joins.length : state.members.length) : preview?.joinCount ?? '…'
   const details = (
@@ -229,7 +231,7 @@ export function PoolPage (): ReactNode {
           { value: 'members', label: `Members · ${memberCount}`, content: state != null ? <MembersTab state={state} /> : <Loading /> },
           { value: 'feedback', label: 'Feedback', content: state != null ? <FeedbackTab state={state} /> : <Loading /> },
           ...(governance && state != null ? [{ value: 'governance', label: 'Governance', content: <GovernanceTab state={state} /> }] : []),
-          ...(myMember != null && state != null ? [{ value: 'system', label: 'System', content: <SystemTab state={state} member={myMember} /> }] : [])
+          ...(system && state != null ? [{ value: 'system', label: 'System', content: <SystemTab state={state} member={myMember} /> }] : [])
         ]}
       />
     </Card>
