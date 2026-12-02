@@ -117,24 +117,68 @@ function ownerSignature (addresses: string[]): string {
   return [...addresses].map(address => address.toLowerCase()).sort().join(',')
 }
 
+/** A registration height never changes, so one confirmed read is kept for the session */
+const registrationHeights = new Map<string, number>()
+/** Pools whose node the index listed. Kept through a list reset so the badge does not blink. */
+const seenRunning = new Set<string>()
+
 /**
- * Mark pools whose registration is live. One Dashscan list and an in-memory masternode lookup — no
- * per-pool reads; an unreachable index or a list that has not synced leaves every pool "Locked".
+ * Mark pools whose registration is live. One Dashscan list plus lookups the app already holds — no
+ * per-pool chain scan — and the index is allowed to speak first: its row means the registration is
+ * mined, while our own chainlocked list lags a diff behind it.
+ *
+ * A pool is Running when its share owner set matches an indexed node that the chainlocked list calls
+ * valid. Before that list has caught up (`listHeight` null, or below the registration block) the index
+ * alone answers Running, so a mined pool does not flash Locked first. Once the list is at or past the
+ * registration block and the node is absent or invalid, the badge goes back to Locked — that is a
+ * dissolved or banned node, and the index keeps rows for those.
  */
 async function withRunning (summaries: PoolSummary[]): Promise<PoolSummary[]> {
   const locked = summaries.filter(summary => summary.lock != null)
   if (locked.length === 0 || backend.mode !== 'live') return summaries
 
   const rows = await fetchMasternodeOwnerRows(dashscanHost('testnet'))
-  if (rows == null) return summaries
+  if (rows == null) {
+    // The index failed. Keep what was already established instead of calling the node gone.
+    return summaries.map(summary =>
+      summary.lock != null && seenRunning.has(summary.pool.id) ? { ...summary, running: true } : summary)
+  }
+
   const byOwners = new Map(rows.map(row => [ownerSignature(row.owners), row.proTxHash]))
+  const listHeight = await chain.getMasternodeListHeight()
 
   return await Promise.all(summaries.map(async summary => {
     if (summary.lock == null) return summary
     const proTxHash = byOwners.get(ownerSignature(summary.ownerAddresses))
-    if (proTxHash == null) return summary
+    if (proTxHash == null) {
+      seenRunning.delete(summary.pool.id)
+      return summary
+    }
+
     const entry = await chain.getMasternode(proTxHash)
-    return { ...summary, running: entry?.isValid === true }
+    if (entry?.isValid === true) {
+      seenRunning.add(summary.pool.id)
+      return { ...summary, running: true }
+    }
+
+    let registered = registrationHeights.get(proTxHash)
+    if (registered == null) {
+      const height = await chain.getRegisteredHeight(proTxHash)
+      if (height != null) {
+        registered = height
+        registrationHeights.set(proTxHash, height)
+      }
+    }
+
+    // Our list cannot hold this registration yet, so the index is the better answer
+    if (listHeight == null || registered == null || registered > listHeight) {
+      seenRunning.add(summary.pool.id)
+      return { ...summary, running: true }
+    }
+
+    // The list is at or past its registration block and has no valid node — dissolved or banned
+    seenRunning.delete(summary.pool.id)
+    return summary
   }))
 }
 
