@@ -1,5 +1,11 @@
+import { Dialog } from 'dash-ui-kit/react'
 import { Button } from '../Button'
 import { useState, type ReactNode } from 'react'
+import { backend } from '../../data'
+import { useWrite } from '../../hooks/data'
+import { canReleaseLock } from '../../lib/release'
+import { errorMessage, useToast } from '../Toast'
+import { useWallet } from '../../wallet/WalletContext'
 import type { MemberState, PoolState } from '../../data/queries'
 import { formatDash } from '../../lib/format'
 import { rewardSharePercent } from '../../lib/rules'
@@ -8,10 +14,10 @@ import { DissolveDialog } from '../DissolveDialog'
 import { KeyValue, KeyValueList, Notice } from '../ui'
 
 /**
- * System tab: the member's own stake and the destructive exit. It is only mounted for share owners,
- * so a visitor never sees a dissolve control they cannot use.
+ * System tab: withdrawing a lock (the pool owner) and the destructive exit (a share owner). It is only
+ * mounted for those two roles, so a visitor never sees a control they cannot use.
  */
-export function SystemTab ({ state, member }: { state: PoolState, member: MemberState }): ReactNode {
+export function SystemTab ({ state, member }: { state: PoolState, member: MemberState | null }): ReactNode {
   const [dissolveOpen, setDissolveOpen] = useState(false)
   // A dissolved pool has no early period left to be inside of
   const live = state.status !== 'DISSOLVED'
@@ -21,6 +27,10 @@ export function SystemTab ({ state, member }: { state: PoolState, member: Member
 
   return (
     <div className='flex flex-col gap-6'>
+      <ReleaseSection state={state} />
+
+      {member != null && (
+      <>
       <div className='rounded-2xl bg-surface-2 p-4'>
         <div className='text-small text-muted'>Your share</div>
         <div className='mt-1 text-[24px] leading-7 font-extrabold tracking-[-0.03em]'><Dash duffs={member.join.amount} /></div>
@@ -79,6 +89,87 @@ export function SystemTab ({ state, member }: { state: PoolState, member: Member
       </section>
 
       <DissolveDialog state={state} member={member} open={dissolveOpen} onOpenChange={setDissolveOpen} />
+      </>
+      )}
     </div>
+  )
+}
+
+/**
+ * Withdrawing a lock, offered whenever one is live and its registration is not broadcast — including an
+ * ERROR pool, which is exactly the case that needs it: a member's coin moved, so the current round can
+ * never register, and the creator must release before anyone can replace a share.
+ */
+function ReleaseSection ({ state }: { state: PoolState }): ReactNode {
+  const { activeIdentity } = useWallet()
+  const { notify } = useToast()
+  const [open, setOpen] = useState(false)
+
+  // Only the pool owner may withdraw a lock, and only before the registration is broadcast: once the
+  // ProRegTx is out (mempool or mined) the shares are committed and a release would lie about the state
+  const canRelease = canReleaseLock({
+    supported: backend.platform.createRelease != null,
+    isCreator: state.pool.ownerId === activeIdentity,
+    hasLock: state.lock != null,
+    broadcast: state.regTx != null
+  })
+  const release = useWrite(async () => {
+    if (activeIdentity == null) throw new Error('Connect your identity first')
+    if (state.lock == null || backend.platform.createRelease == null) throw new Error('This contract cannot release a lock')
+    // The extension signs through a popup; if it never answers the dialog would sit on "Releasing…" forever
+    return await Promise.race([
+      backend.platform.createRelease(activeIdentity, { poolId: state.pool.id, lockId: state.lock.id }),
+      new Promise<never>((_, reject) => setTimeout(
+        () => reject(new Error('The extension did not answer. Approve the request in its popup, or check that it is unlocked, then try again.')),
+        120_000
+      ))
+    ])
+  })
+
+  if (!canRelease) return null
+
+  const publish = (): void => {
+    release.mutate(undefined, {
+      onSuccess: () => {
+        setOpen(false)
+        notify('Pool released. Members can replace their shares, then you lock again.')
+      },
+      onError: e => notify(errorMessage(e), 'error')
+    })
+  }
+
+  return (
+    <section className='flex flex-col gap-3'>
+      <div>
+        <h3 className='text-small font-bold'>Withdraw the lock</h3>
+        <p className='mt-1 text-small text-muted'>
+          Withdraws this lock so members can fix their coins or shares. Nothing has been broadcast — you lock again
+          when they are done.
+        </p>
+      </div>
+      <div>
+        <Button size='md' onClick={() => setOpen(true)}>Release the pool</Button>
+      </div>
+
+      <Dialog
+        open={open}
+        onOpenChange={setOpen}
+        title='Release the pool?'
+        maxWidth='md'
+        horizontalMargin={12}
+        className='!rounded-3xl dark:!border-line dark:!bg-surface'
+      >
+        <div className='flex flex-col gap-4 text-small'>
+          <p className='text-muted'>
+            The lock stops counting and the pool opens again. Members can replace their shares, then you select the
+            members and lock once more — every signature from this round becomes irrelevant, and nothing has been
+            broadcast, so no coins move.
+          </p>
+          <Button colorScheme='brand' size='md' onClick={publish} disabled={release.isPending}>
+            {release.isPending ? 'Releasing…' : 'Release the pool'}
+          </Button>
+        </div>
+      </Dialog>
+    </section>
   )
 }

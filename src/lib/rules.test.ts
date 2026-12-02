@@ -3,7 +3,7 @@ import { encodeAddress } from './address'
 import { DUFFS_PER_DASH } from './consensus'
 import {
   entryFeeProblems, joinProblems, payoutScriptProblems, selectionProblems, onchainOwnerProblems,
-  poolTermProblems, shareOwnerConflicts, shareProblems, spentProblems, validatePoolTerms
+  poolTermProblems, shareOwnerConflicts, shareProblems, signerProblem, spentProblems, validatePoolTerms
 } from './rules'
 import type { Join, Pool } from './types'
 
@@ -282,5 +282,22 @@ describe('spentProblems', () => {
 
   test('silences the pool own registration, which spent the coin on purpose', () => {
     expect(spentProblems(committed, spent, 'b'.repeat(64))).toEqual([])
+  })
+})
+
+describe('signerProblem', () => {
+  test('the identity that holds the share may sign', () => {
+    expect(signerProblem('idAlice', 'idAlice')).toBeNull()
+  })
+
+  test('another identity is named on both sides', () => {
+    const issue = signerProblem('iutpDytAJpinwF9dmXFSitUUM9eWQ8dPsMyGkLxZXYTE', 'mvu8T1FrJ4tnFJTwxQL3VjJaB4xJaViWvSidWa8uPUuY')
+    expect(issue).toContain('mvu8T1')
+    expect(issue).toContain('iutpDy')
+    expect(issue).toContain('Switch identity to sign')
+  })
+
+  test('a logged-out visitor is asked to log in', () => {
+    expect(signerProblem('idAlice', null)).toBe('Log in with the identity that holds this share')
   })
 })
