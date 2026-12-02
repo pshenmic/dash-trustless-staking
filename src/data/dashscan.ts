@@ -156,3 +156,44 @@ export async function fetchMasternodeOwnerRows (host: string): Promise<Masternod
     return null
   }
 }
+/** One Core governance proposal as the index decodes it */
+export interface DashscanProposal {
+  hash: string
+  name: string
+  paymentAddress: string
+  paymentAmount: number
+  /** The vote window, unix seconds */
+  startEpoch: number
+  endEpoch: number
+  yesCount: number
+  noCount: number
+  abstainCount: number
+  /** Net yes − no across the network */
+  absoluteYesCount: number
+  enoughVotes: boolean
+}
+
+const PROPOSALS_TTL_MS = 5 * 60_000
+const PROPOSALS_FAILURE_TTL_MS = 60_000
+let proposalsCache: { at: number, host: string, rows: DashscanProposal[] | null, ttl: number } | null = null
+
+/**
+ * Every proposal the index knows, for names and for the hash check before a vote is recorded.
+ *
+ * Null when it could not be read. Governance must keep working without it: a choice is a Platform
+ * document, and the operator's watcher is what validates a proposal against Core.
+ */
+export async function fetchProposals (host: string): Promise<DashscanProposal[] | null> {
+  if (proposalsCache != null && proposalsCache.host === host && Date.now() - proposalsCache.at < proposalsCache.ttl) {
+    return proposalsCache.rows
+  }
+  try {
+    const rows = await getJson<DashscanProposal[]>(`${host}/governance/proposals`, 10_000)
+    const value = rows.filter(row => typeof row.hash === 'string' && row.hash !== '')
+    proposalsCache = { at: Date.now(), host, rows: value, ttl: PROPOSALS_TTL_MS }
+    return value
+  } catch {
+    proposalsCache = { at: Date.now(), host, rows: null, ttl: PROPOSALS_FAILURE_TTL_MS }
+    return null
+  }
+}

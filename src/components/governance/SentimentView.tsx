@@ -8,15 +8,31 @@ import { EmptyState } from '../ui'
 /** Per-pool stake-weighted tallies on a proposal, shared by the in-tab panel and the global drill-in */
 export function SentimentView ({ sentiment, excludePoolId }: { sentiment: ProposalSentiment, excludePoolId?: string }): ReactNode {
   const pools = sentiment.pools.filter(p => p.pool.id !== excludePoolId)
+  // The denominator is every hosted pool that holds a lock, so a proposal that opened this cycle reads
+  // "0 of 6 decided" instead of an empty panel — and "no choice" stays apart from an abstention
+  const progress = (
+    <p className='text-tag text-muted' title='Pools using the shared voting service that hold a lock — only those can cast a vote'>
+      {sentiment.pools.length} of {sentiment.totalPools} voting {sentiment.totalPools === 1 ? 'pool' : 'pools'} decided
+      {sentiment.undecided > 0 ? ` · ${sentiment.undecided} no choice yet` : ''}
+    </p>
+  )
+
   if (pools.length === 0) {
-    return <EmptyState title='No other pools yet'>No other pool has recorded choices on this proposal.</EmptyState>
+    return (
+      <div className='flex flex-col gap-2'>
+        {progress}
+        <EmptyState title='No other pools yet'>No other pool has recorded choices on this proposal.</EmptyState>
+      </div>
+    )
   }
+
   const yes = pools.filter(p => p.tally === 1).length
   const no = pools.filter(p => p.tally === 2).length
   const abstain = pools.filter(p => p.tally === 3).length
   return (
     <div className='flex flex-col gap-3'>
-      <p className='text-tag text-muted'>{yes} pool{yes === 1 ? '' : 's'} YES · {no} NO · {abstain} ABSTAIN</p>
+      {progress}
+      <p className='text-tag text-muted'>{yes} {yes === 1 ? 'pool' : 'pools'} YES · {no} NO · {abstain} ABSTAIN</p>
       <ul className='flex flex-col gap-2'>
         {pools.map(p => (
           <li key={p.pool.id} className='flex flex-wrap items-center justify-between gap-2 rounded-xl bg-surface px-3 py-2 text-small'>

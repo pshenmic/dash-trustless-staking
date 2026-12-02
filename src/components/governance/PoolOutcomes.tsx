@@ -14,7 +14,7 @@ import { OUTCOME_CHIP, OUTCOME_LABEL, OUTCOME_LETTER } from './outcome'
  * Cells are single-letter chips so a dozen pools still fit; the full pool name, word and stake are in
  * the tooltip.
  */
-export function PoolOutcomes ({ pools, proposals }: { pools: Pool[], proposals: ProposalStats[] }): ReactNode {
+export function PoolOutcomes ({ pools, proposals, names }: { pools: Pool[], proposals: ProposalStats[], names: Map<string, string> }): ReactNode {
   const cells = useMemo(() => {
     const byProposal = new Map<string, Map<string, PoolSentiment>>()
     for (const p of proposals) {
@@ -76,8 +76,10 @@ export function PoolOutcomes ({ pools, proposals }: { pools: Pool[], proposals: 
               <tbody>
                 {proposals.map(p => (
                   <tr key={p.proposalHash} className='border-t border-line/60'>
-                    <th scope='row' className='sticky left-0 z-10 whitespace-nowrap bg-surface px-2 py-1 font-mono text-tag font-normal' title={p.proposalHash}>
-                      {shortId(p.proposalHash, 6)}
+                    <th scope='row' className='sticky left-0 z-10 bg-surface px-2 py-1 text-tag font-normal' title={`${names.get(p.proposalHash.toLowerCase()) ?? ''} ${p.proposalHash}`.trim()}>
+                      <span className={cn('block max-w-40 truncate', names.has(p.proposalHash.toLowerCase()) ? 'font-semibold' : 'font-mono')}>
+                        {names.get(p.proposalHash.toLowerCase()) ?? shortId(p.proposalHash, 6)}
+                      </span>
                     </th>
                     {pools.map(pool => {
                       const s = cells.get(p.proposalHash)?.get(pool.id)

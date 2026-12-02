@@ -1,5 +1,6 @@
 import { beforeEach, expect, test, vi } from 'vitest'
 import type { Join, Lock, Pool, Vote } from '../lib/types'
+import { HOSTING_VOTING_ADDRESS } from '../hosting'
 
 const mocks = vi.hoisted(() => ({
   getPool: vi.fn(), listJoins: vi.fn(), listLocks: vi.fn(),
@@ -84,13 +85,15 @@ const join = (id: string, ownerId: string, dash: number): Join => ({
   ownerAddress: `yOwner${ownerId}`, refundAddress: `yRefund${ownerId}`,
   inputs: [{ txid: 'ab'.repeat(32), vout: 0 }], changeAddress: `yChange${ownerId}`
 })
+// Only pools using the shared voting service can be aggregated — sentiment filters on this address
+const HOSTED: Pool = { ...POOL, votingAddress: HOSTING_VOTING_ADDRESS }
 const LOCK: Lock = { id: 'lock-1', ownerId: POOL.ownerId, createdAt: 1, poolId: POOL.id, joinIds: ['join-A', 'join-B', 'join-C'] }
 const v = (ownerId: string, outcome: 1 | 2 | 3, poolId = POOL.id): Vote =>
   ({ id: `vote-${ownerId}-${outcome}`, ownerId, createdAt: 1000, poolId, proposalHash: PROP, outcome })
 
 test('sentiment: locked pool with valid joins yields a stake-weighted tally', async () => {
   mocks.listVotesByProposal.mockResolvedValue([v('A', 1), v('B', 2), v('C', 2)])
-  mocks.listPools.mockResolvedValue([POOL])
+  mocks.listPools.mockResolvedValue([HOSTED])
   mocks.listLocks.mockResolvedValue([LOCK])
   mocks.listJoinsByPools.mockResolvedValue([join('join-A', 'A', 500), join('join-B', 'B', 300), join('join-C', 'C', 200)])
   const s = await fetchProposalSentiment(PROP)
@@ -99,11 +102,24 @@ test('sentiment: locked pool with valid joins yields a stake-weighted tally', as
   expect(s.pools[0].votedStake).toBe(1000 * DASH)
   expect(s.pools[0].totalStake).toBe(1000 * DASH)
   expect(s.overall).toEqual({ yes: 0, no: 0, abstain: 1 })
+  expect(s.totalPools).toBe(1)
+  expect(s.undecided).toBe(0)
+})
+
+test('sentiment: a hosted pool that has not chosen counts as undecided, not as a tally', async () => {
+  mocks.listVotesByProposal.mockResolvedValue([])
+  mocks.listPools.mockResolvedValue([HOSTED])
+  mocks.listLocks.mockResolvedValue([LOCK])
+  mocks.listJoinsByPools.mockResolvedValue([join('join-A', 'A', 500)])
+  const s = await fetchProposalSentiment(PROP)
+  expect(s.pools).toEqual([])
+  expect(s.totalPools).toBe(1)
+  expect(s.undecided).toBe(1)
 })
 
 test('sentiment: a pool with no lock is skipped', async () => {
   mocks.listVotesByProposal.mockResolvedValue([v('A', 1)])
-  mocks.listPools.mockResolvedValue([POOL])
+  mocks.listPools.mockResolvedValue([HOSTED])
   mocks.listLocks.mockResolvedValue([])
   mocks.listJoinsByPools.mockResolvedValue([join('join-A', 'A', 500)])
   const s = await fetchProposalSentiment(PROP)
@@ -113,7 +129,7 @@ test('sentiment: a pool with no lock is skipped', async () => {
 
 test('sentiment: votes referencing an unknown pool are skipped', async () => {
   mocks.listVotesByProposal.mockResolvedValue([v('A', 1, 'unknown-pool')])
-  mocks.listPools.mockResolvedValue([POOL])
+  mocks.listPools.mockResolvedValue([HOSTED])
   mocks.listLocks.mockResolvedValue([LOCK])
   mocks.listJoinsByPools.mockResolvedValue([])
   const s = await fetchProposalSentiment(PROP)
@@ -122,7 +138,7 @@ test('sentiment: votes referencing an unknown pool are skipped', async () => {
 
 test('sentiment: a locked pool with only non-member votes is skipped', async () => {
   mocks.listVotesByProposal.mockResolvedValue([v('D', 1)]) // D is not a locked member
-  mocks.listPools.mockResolvedValue([POOL])
+  mocks.listPools.mockResolvedValue([HOSTED])
   mocks.listLocks.mockResolvedValue([LOCK])
   mocks.listJoinsByPools.mockResolvedValue([join('join-A', 'A', 500), join('join-B', 'B', 300), join('join-C', 'C', 200)])
   const s = await fetchProposalSentiment(PROP)
@@ -130,9 +146,12 @@ test('sentiment: a locked pool with only non-member votes is skipped', async () 
   expect(s.overall).toEqual({ yes: 0, no: 0, abstain: 0 })
 })
 
-test('sentiment: no votes is empty without fetching pools', async () => {
+test('sentiment: no votes still reports how many hosted pools could vote', async () => {
   mocks.listVotesByProposal.mockResolvedValue([])
+  mocks.listPools.mockResolvedValue([HOSTED])
+  mocks.listLocks.mockResolvedValue([LOCK])
   const s = await fetchProposalSentiment(PROP)
   expect(s.pools).toEqual([])
-  expect(mocks.listPools).not.toHaveBeenCalled()
+  expect(s.totalPools).toBe(1)
+  expect(s.undecided).toBe(1)
 })

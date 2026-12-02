@@ -5,6 +5,7 @@ import {
   type ActionKind, type CreatorProfile, type OnchainOwnersResult, type PoolState, type PoolSummary, type ProposalSentiment, type StatsSource
 } from '../data/queries'
 import { fetchStakerBenchmark, fetchStakerProfile, type StakerProfile } from '../data/staker'
+import { dashscanHost, fetchProposals, type DashscanProposal } from '../data/dashscan'
 import type { AddressEarnings } from '../lib/staker'
 import type { GovernanceStats } from '../lib/governanceStats'
 import type { Benchmark } from '../lib/economics'
@@ -183,6 +184,20 @@ export function usePoolMetas (poolId: string): UseQueryResult<PoolMeta[]> {
   const { ref } = useGeneration()
   const platform = platformFor(ref)
   return useQuery({ queryKey: ['pool-metas', ref.slug, poolId], queryFn: async () => await platform.listPoolMetas(poolId) })
+}
+
+/**
+ * The governance proposals the index knows: names, windows and the hash check. Null when the index
+ * could not be read — voting must not depend on it.
+ */
+export function useProposals (): UseQueryResult<DashscanProposal[] | null> {
+  const { network } = useNetwork()
+  return useQuery({
+    queryKey: ['proposals', network],
+    queryFn: async () => await fetchProposals(dashscanHost(network)),
+    staleTime: 5 * 60_000,
+    retry: false
+  })
 }
 
 /**

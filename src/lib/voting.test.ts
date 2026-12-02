@@ -1,8 +1,8 @@
 import { base58 } from '@scure/base'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, it, test } from 'vitest'
 import {
   cycleLocked, groupVotesByPool, isProposalHash, latestChoices, latestMemberChoices, latestVotesPerProposal, lockHeight,
-  nextSuperblockHeight, outcomeLabel, poolVoteSummary, proposalActivity, tally
+  nextSuperblockHeight, outcomeLabel, poolVoteSummary, proposalActivity, superblockCycle, tally
 } from './voting'
 import type { Join, Vote, VoteOutcome } from './types'
 
@@ -201,5 +201,22 @@ describe('proposalActivity', () => {
   })
   test('empty is empty', () => {
     expect(proposalActivity([])).toEqual([])
+  })
+})
+describe('superblockCycle', () => {
+  it('reports a cycle that starts one length before its superblock and locks at maturity', () => {
+    const cycle = superblockCycle(1_602_030, 'testnet')
+    // testnet: 24-block cycles, 8-block maturity window
+    expect(cycle.end - cycle.start).toBe(24)
+    expect(cycle.lock).toBe(cycle.end - 8)
+    expect(cycle.start).toBeLessThanOrEqual(1_602_030)
+    expect(cycle.end).toBeGreaterThan(1_602_030)
+    expect(cycle.seconds).toBe(24 * 150)
+  })
+
+  it('knows when the current cycle no longer takes new choices', () => {
+    const open = superblockCycle(1_602_030, 'testnet')
+    expect(open.locked).toBe(false)
+    expect(superblockCycle(open.lock, 'testnet').locked).toBe(true)
   })
 })

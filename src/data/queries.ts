@@ -227,33 +227,58 @@ export interface ProposalSentiment {
   pools: PoolSentiment[]
   /** How many pools lean each way (null tallies excluded) */
   overall: { yes: number, no: number, abstain: number }
+  /** Hosted pools that hold a lock — the only ones that can cast a vote on this proposal */
+  totalPools: number
+  /** Hosted, locked pools with no member choice yet — a "no choice", which is not an abstention */
+  undecided: number
 }
 
-/** Cross-pool sentiment on a proposal, from Platform documents only (lock + joins + votes, no chain) */
+/**
+ * Cross-pool sentiment on a proposal, from Platform documents only (lock + joins + votes, no chain).
+ *
+ * The denominator is every hosted pool that holds a lock, not only the pools that already voted, so a
+ * proposal that opened this cycle reads "0 of 6 decided" instead of an empty panel.
+ */
 export async function fetchProposalSentiment (proposalHash: string, platform: PlatformSource = backend.platform): Promise<ProposalSentiment> {
-  const votes = await platform.listVotesByProposal(proposalHash)
-  const byPool = groupVotesByPool(votes)
-  const poolIds = [...byPool.keys()]
-  if (poolIds.length === 0) return { proposalHash, pools: [], overall: { yes: 0, no: 0, abstain: 0 } }
-  const [pools, firstLocks, allJoins, metas] = await Promise.all([
-    platform.listPools(),
-    platform.listLocks(poolIds),
-    platform.listJoinsByPools(poolIds),
-    platform.listPoolMetasByPools(poolIds)
+  const [votes, allPools] = await Promise.all([
+    platform.listVotesByProposal(proposalHash),
+    platform.listPools()
   ])
-  const locks = await withRelocks(platform, pools, firstLocks)
-  const poolMap = new Map(pools.map(p => [p.id, withDisplayMeta(p, metas.filter(m => m.poolId === p.id))]))
+  const byPool = groupVotesByPool(votes)
+  const hosted = allPools.filter(pool => pool.votingAddress === HOSTING_VOTING_ADDRESS)
+  if (hosted.length === 0) {
+    return { proposalHash, pools: [], overall: { yes: 0, no: 0, abstain: 0 }, totalPools: 0, undecided: 0 }
+  }
+
+  const firstLocks = await platform.listLocks(hosted.map(pool => pool.id))
+  const locks = await withRelocks(platform, hosted, firstLocks)
+  // A hosted pool without a lock has no member set to weigh, so it can never vote
+  const votable = hosted.filter(pool => findPoolLock(pool, locks) != null)
+  if (votable.length === 0) {
+    return { proposalHash, pools: [], overall: { yes: 0, no: 0, abstain: 0 }, totalPools: 0, undecided: 0 }
+  }
+
+  const [allJoins, metas] = await Promise.all([
+    platform.listJoinsByPools(votable.map(pool => pool.id)),
+    platform.listPoolMetasByPools(votable.map(pool => pool.id))
+  ])
+  const poolMap = new Map(votable.map(pool => [pool.id, withDisplayMeta(pool, metas.filter(m => m.poolId === pool.id))]))
+
   const sentiments: PoolSentiment[] = []
-  for (const poolId of poolIds) {
-    const pool = poolMap.get(poolId)
-    if (pool == null) continue // votes naming an unknown pool
+  let undecided = 0
+  for (const pool of votable) {
     const lock = findPoolLock(pool, locks)
-    if (lock == null) continue // no locked member set to weight against
-    const joins = allJoins.filter(j => j.poolId === poolId && joinIsValid(j, pool))
+    if (lock == null) continue
+    const display = poolMap.get(pool.id)
+    if (display == null) continue
+    const joins = allJoins.filter(j => j.poolId === pool.id && joinIsValid(j, display))
     const members = lockMembers(lock, joins).filter((j): j is Join => j != null)
-    const summary = poolVoteSummary(members, byPool.get(poolId)!)
-    if (summary.choices.length === 0) continue // no member chose; a stranger's doc must not surface a row
-    sentiments.push({ pool, ...summary })
+    const summary = poolVoteSummary(members, byPool.get(pool.id) ?? [])
+    if (summary.choices.length === 0) {
+      undecided += 1
+      continue
+    }
+    sentiments.push({ pool: display, ...summary })
   }
   sentiments.sort((a, b) => b.totalStake - a.totalStake)
   const overall = { yes: 0, no: 0, abstain: 0 }
@@ -262,7 +287,15 @@ export async function fetchProposalSentiment (proposalHash: string, platform: Pl
     else if (s.tally === 2) overall.no++
     else if (s.tally === 3) overall.abstain++
   }
-  return { proposalHash, pools: sentiments, overall }
+  return { proposalHash, pools: sentiments, overall, totalPools: votable.length, undecided }
+}
+
+export interface PoolSentiment {
+  pool: DisplayPool
+  choices: Vote[]
+  tally: VoteOutcome | null
+  votedStake: number
+  totalStake: number
 }
 
 /** Network-wide governance dashboard stats over hosted pools that can actually vote (Platform-only, plus chain state) */
@@ -279,8 +312,13 @@ export async function fetchGovernanceStats (network: Network = 'testnet', platfo
   // missing from the chain-tip list of valid masternodes, and Core gives a removed node's standing
   // votes no weight. The operator key identifies the entry without rebuilding each registration; the
   // chainlocked list can lag a fresh registration, but such a pool has no choices yet.
-  const votable = await Promise.all(hosted.map(async p => (await chain.getMasternodeByOperatorKey(p.operatorPubKey))?.isValid === true))
-  const pools = hosted.filter((_, i) => votable[i])
+  const [votable, listHeight] = await Promise.all([
+    Promise.all(hosted.map(async p => (await chain.getMasternodeByOperatorKey(p.operatorPubKey))?.isValid === true)),
+    chain.getMasternodeListHeight()
+  ])
+  // An unsynced list makes every lookup miss: keep the pools instead of reporting an empty dashboard,
+  // and let the next poll judge them
+  const pools = listHeight == null ? hosted : hosted.filter((_, i) => votable[i])
   const poolIds = pools.map(p => p.id)
   const [firstLocks, allJoins] = await Promise.all([
     platform.listLocks(poolIds),

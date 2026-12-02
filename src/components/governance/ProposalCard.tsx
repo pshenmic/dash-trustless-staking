@@ -8,7 +8,7 @@ import { SentimentView } from './SentimentView'
 import { OUTCOME_HEX } from './outcome'
 
 /** One proposal: donut with a stake↔pool-count toggle, participation, leading outcome, expand to per-pool tallies */
-export function ProposalCard ({ stats }: { stats: ProposalStats }): ReactNode {
+export function ProposalCard ({ stats, name }: { stats: ProposalStats, name?: string }): ReactNode {
   const [unit, setUnit] = useState<'stake' | 'count'>('stake')
   const [open, setOpen] = useState(false)
   const split = unit === 'stake' ? stats.stake : stats.count
@@ -24,7 +24,10 @@ export function ProposalCard ({ stats }: { stats: ProposalStats }): ReactNode {
     <Card>
       <div className='flex flex-col gap-3'>
         <div className='flex flex-wrap items-center justify-between gap-2'>
-          <IdentifierValue value={stats.proposalHash} label='Proposal' />
+          <div className='flex min-w-0 flex-col gap-1'>
+            <h3 className='truncate text-small font-bold'>{name ?? 'Proposal'}</h3>
+            <IdentifierValue value={stats.proposalHash} label='Proposal' />
+          </div>
           <span className='rounded-full bg-surface-2 px-3 py-1 text-tag font-bold'>{leadingLabel}</span>
         </div>
         <div className='flex flex-wrap items-center gap-4'>
@@ -61,7 +64,17 @@ export function ProposalCard ({ stats }: { stats: ProposalStats }): ReactNode {
         <div>
           <Button size='sm' colorScheme='brand' onClick={() => setOpen(o => !o)}>{open ? 'Hide pools' : 'Show pools'}</Button>
         </div>
-        {open && <SentimentView sentiment={{ proposalHash: stats.proposalHash, pools: stats.pools, overall: stats.count }} />}
+        {open && (
+          <SentimentView
+            sentiment={{
+              proposalHash: stats.proposalHash,
+              pools: stats.pools,
+              overall: stats.count,
+              totalPools: stats.participation.totalPools,
+              undecided: Math.max(0, stats.participation.totalPools - stats.participation.poolsVoted)
+            }}
+          />
+        )}
       </div>
     </Card>
   )

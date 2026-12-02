@@ -6,7 +6,13 @@ import { cn, Card, EmptyState, Loading } from '../ui'
 import { OUTCOME_LABEL, OUTCOME_TEXT } from './outcome'
 
 /** Individual choice log: one row per vote (member · pool · outcome · proposal · time), newest first */
-export function ChoiceLog ({ votes, loading, error, poolNames }: { votes: Vote[], loading: boolean, error: unknown, poolNames: Map<string, string> }): ReactNode {
+export function ChoiceLog ({ votes, loading, error, poolNames, proposalNames }: {
+  votes: Vote[]
+  loading: boolean
+  error: unknown
+  poolNames: Map<string, string>
+  proposalNames: Map<string, string>
+}): ReactNode {
   return (
     <Card>
       <span className='text-small font-bold'>Recent recorded choices</span>
@@ -22,7 +28,9 @@ export function ChoiceLog ({ votes, loading, error, poolNames }: { votes: Vote[]
               <IdentityChip id={v.ownerId} size='sm' />
               <span className='text-muted'>{poolNames.get(v.poolId) ?? shortId(v.poolId)}</span>
               <span className={cn('font-bold', OUTCOME_TEXT[v.outcome])}>{OUTCOME_LABEL[v.outcome]}</span>
-              <span className='font-mono text-muted' title={v.proposalHash}>{shortId(v.proposalHash, 6)}</span>
+              <span className={cn('text-muted', proposalNames.has(v.proposalHash.toLowerCase()) ? 'truncate font-semibold' : 'font-mono')} title={v.proposalHash}>
+                {proposalNames.get(v.proposalHash.toLowerCase()) ?? shortId(v.proposalHash, 6)}
+              </span>
               <span className='text-muted'>{relativeTime(v.createdAt)}</span>
             </li>
           ))}

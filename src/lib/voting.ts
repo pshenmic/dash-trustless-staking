@@ -1,5 +1,6 @@
 import type { Join, Network, Vote, VoteOutcome } from './types'
 import { compareDocumentIds } from './documentId'
+import { BLOCK_TIME_SECONDS } from './consensus'
 
 /*
  * The governance voting rules shared by the dapp, the operator watcher and any auditor
@@ -86,6 +87,28 @@ export function lockHeight (height: number, network: Network): number {
 
 export function cycleLocked (height: number, network: Network): boolean {
   return lockHeight(height, network) <= height
+}
+
+export interface SuperblockCycle {
+  /** First block of the current cycle */
+  start: number
+  /** The superblock that ends it and pays out */
+  end: number
+  /** Where new choices stop counting for it — the start of the maturity window */
+  lock: number
+  blocks: number
+  /** Cycle length at Core's target block time of 2.5 minutes */
+  seconds: number
+  locked: boolean
+}
+
+/** The superblock cycle `height` sits in: its first block, its superblock, and where voting closes */
+export function superblockCycle (height: number, network: Network): SuperblockCycle {
+  const { cycle, maturityWindow } = SUPERBLOCK_PARAMS[network]
+  const end = nextSuperblockHeight(height, network)
+  const start = end - cycle
+  const lock = end - maturityWindow
+  return { start, end, lock, blocks: cycle, seconds: cycle * BLOCK_TIME_SECONDS, locked: lock <= height }
 }
 
 export function isProposalHash (value: string): boolean {

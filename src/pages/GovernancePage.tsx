@@ -1,12 +1,14 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { ChoiceLog } from '../components/governance/ChoiceLog'
+import { CycleFacts } from '../components/governance/CycleFacts'
 import { Leaderboard } from '../components/governance/Leaderboard'
 import { OverviewCards } from '../components/governance/OverviewCards'
 import { PoolOutcomes } from '../components/governance/PoolOutcomes'
 import { ProposalCard } from '../components/governance/ProposalCard'
 import { TrendChart } from '../components/governance/TrendChart'
 import { Chip, EmptyState, Loading, PageHeader } from '../components/ui'
-import { useGovernanceStats, usePoolSummaries, useRecentVotes } from '../hooks/data'
+import { useGovernanceStats, usePoolSummaries, useProposals, useRecentVotes } from '../hooks/data'
+import { proposalLabel } from '../lib/proposals'
 
 type Sort = 'divisiveness' | 'stake' | 'participation' | 'recency'
 const stakeOf = (s: { yes: number, no: number, abstain: number }): number => s.yes + s.no + s.abstain
@@ -15,6 +17,12 @@ export function GovernancePage (): ReactNode {
   const { data: stats, isLoading, error } = useGovernanceStats()
   const recent = useRecentVotes(100)
   const { data: summaries } = usePoolSummaries()
+  const { data: proposalIndex } = useProposals()
+  // Names come from the governance index; a proposal the index cannot name falls back to its short hash
+  const proposalNames = useMemo(
+    () => new Map((proposalIndex ?? []).map(p => [p.hash.toLowerCase(), proposalLabel(p)])),
+    [proposalIndex]
+  )
   const [sort, setSort] = useState<Sort>('divisiveness')
   const poolNames = useMemo(() => new Map((summaries ?? []).map(s => [s.pool.id, s.pool.name])), [summaries])
   // The leaderboard holds exactly the hosted pools whose node can still vote, so the log matches the rest of the page
@@ -41,12 +49,13 @@ export function GovernancePage (): ReactNode {
       {isLoading && <Loading />}
       {stats != null && (
         <div className='flex flex-col gap-6'>
+          <CycleFacts height={stats.overview.height} />
           <OverviewCards overview={stats.overview} />
           <div className='grid grid-cols-1 gap-6 lg:grid-cols-2'>
             <TrendChart trend={stats.trend} />
             <Leaderboard rows={stats.leaderboard} />
           </div>
-          <PoolOutcomes pools={stats.leaderboard.map(r => r.pool)} proposals={proposals} />
+          <PoolOutcomes pools={stats.leaderboard.map(r => r.pool)} proposals={proposals} names={proposalNames} />
           <div className='flex flex-col gap-3'>
             <div className='flex flex-wrap items-center gap-2'>
               <span className='text-small font-bold'>Proposals</span>
@@ -57,9 +66,9 @@ export function GovernancePage (): ReactNode {
             </div>
             {proposals.length === 0
               ? <EmptyState title='No proposals yet'>Proposals appear here once pool members record choices.</EmptyState>
-              : proposals.map(p => <ProposalCard key={p.proposalHash} stats={p} />)}
+              : proposals.map(p => <ProposalCard key={p.proposalHash} stats={p} name={proposalNames.get(p.proposalHash.toLowerCase())} />)}
           </div>
-          <ChoiceLog votes={recentVotes} loading={recent.isLoading} error={recent.error} poolNames={poolNames} />
+          <ChoiceLog votes={recentVotes} loading={recent.isLoading} error={recent.error} poolNames={poolNames} proposalNames={proposalNames} />
         </div>
       )}
     </div>

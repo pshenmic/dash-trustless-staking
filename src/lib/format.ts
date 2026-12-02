@@ -44,7 +44,7 @@ export function blocksToDuration (blocks: number): string {
   const minutes = (blocks * BLOCK_TIME_SECONDS) / 60
   if (minutes < 60) return `~${Math.round(minutes)} min`
   const hours = minutes / 60
-  if (hours < 48) return `~${Math.round(hours)} hours`
+  if (hours < 48) return `~${Math.round(hours)} ${Math.round(hours) === 1 ? 'hour' : 'hours'}`
   const days = hours / 24
   if (days < 60) return `~${Math.round(days)} days`
   const months = days / 30.44
