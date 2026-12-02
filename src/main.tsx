@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ThemeProvider } from 'dash-ui-kit/react'
+import { SpeedInsights } from '@vercel/speed-insights/react'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { RouterProvider } from 'react-router'
@@ -33,6 +34,7 @@ createRoot(document.getElementById('root') as HTMLElement).render(
           <WalletProvider>
             <ToastProvider>
               <RouterProvider router={router} />
+              <SpeedInsights />
             </ToastProvider>
           </WalletProvider>
         </SettingsProvider>
