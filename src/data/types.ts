@@ -33,11 +33,21 @@ export interface PlatformSource {
   /** The creator's releases for the given pools (index poolId + $createdAt) */
   listReleases?: (poolIds: string[]) => Promise<Release[]>
   listConsents: (lockId: string) => Promise<Consent[]>
+  /** Consents for several locks in one query (index lockId + $ownerId) */
+  listConsentsByLocks?: (lockIds: string[]) => Promise<Consent[]>
   listFundings: (lockId: string) => Promise<Funding[]>
+  /** Fundings for several locks in one query (index lockId + $ownerId) */
+  listFundingsByLocks?: (lockIds: string[]) => Promise<Funding[]>
   /** The creator's fee signatures for a lock, when the creator pays the registration fee */
   listFeeFundings: (lockId: string) => Promise<Funding[]>
+  /** Fee fundings for several locks in one query (index lockId + $ownerId) */
+  listFeeFundingsByLocks?: (lockIds: string[]) => Promise<Funding[]>
   listMessages: (channel: string) => Promise<Message[]>
+  /** Messages of several channels in one query (index channel + $createdAt), oldest first */
+  listMessagesByChannels?: (channels: string[]) => Promise<Message[]>
   listFeedback: (poolId: string) => Promise<Feedback[]>
+  /** Reviews for several pools in one query (index poolId + $createdAt), oldest first */
+  listFeedbackByPools?: (poolIds: string[]) => Promise<Feedback[]>
   /** Reviews written by an identity across pools (index $ownerId), newest first */
   listFeedbackByOwner: (ownerId: string) => Promise<Feedback[]>
   /** Vote documents of a pool, oldest first (index poolId + proposalHash + $createdAt) */

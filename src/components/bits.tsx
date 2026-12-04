@@ -46,7 +46,7 @@ export function StatusBadge ({ status, size = 'md', dot = true }: { status: Pool
 }
 
 /** Avatar plus DPNS username (or short identifier), optionally linking to the creator profile */
-export function IdentityChip ({ id, link = false, size = 'md', suffix }: { id: string, link?: boolean, size?: 'sm' | 'md', suffix?: ReactNode }): ReactNode {
+export function IdentityChip ({ id, link = false, to, size = 'md', suffix }: { id: string, link?: boolean, to?: string, size?: 'sm' | 'md', suffix?: ReactNode }): ReactNode {
   const username = useUsername(id)
   const content = (
     <span className='inline-flex min-w-0 items-center gap-2'>
@@ -61,7 +61,7 @@ export function IdentityChip ({ id, link = false, size = 'md', suffix }: { id: s
   )
   if (!link) return content
   return (
-    <Link to={`/creators/${id}`} className='min-w-0 hover:text-brand-ink'>
+    <Link to={to ?? `/creators/${id}`} className='min-w-0 hover:text-brand-ink'>
       {content}
     </Link>
   )

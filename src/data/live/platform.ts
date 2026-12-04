@@ -323,10 +323,27 @@ export function createLivePlatform (sdk: DashPlatformSDK, contract: ContractSour
       ? []
       : await queryAll('release', [['poolId', 'in', poolIds]], [['poolId', 'asc'], ['$createdAt', 'asc']]),
     listConsents: async lockId => await query('consent', [['lockId', '==', lockId]]),
+    // `in` is a range predicate, so the orderBy has to cover it (index lockId + $ownerId)
+    listConsentsByLocks: async lockIds => lockIds.length === 0
+      ? []
+      : await queryAll('consent', [['lockId', 'in', lockIds]], [['lockId', 'asc'], ['$ownerId', 'asc']]),
     listFundings: async lockId => await query('funding', [['lockId', '==', lockId]]),
+    listFundingsByLocks: async lockIds => lockIds.length === 0
+      ? []
+      : await queryAll('funding', [['lockId', 'in', lockIds]], [['lockId', 'asc'], ['$ownerId', 'asc']]),
     listFeeFundings: async lockId => await query('feeFunding', [['lockId', '==', lockId]]),
+    listFeeFundingsByLocks: async lockIds => lockIds.length === 0
+      ? []
+      : await queryAll('feeFunding', [['lockId', 'in', lockIds]], [['lockId', 'asc'], ['$ownerId', 'asc']]),
     listMessages: async channel => await byParent('message', 'channel', channel),
+    // `in` is a range predicate, so the orderBy has to lead with channel (index channel + $createdAt)
+    listMessagesByChannels: async channels => channels.length === 0
+      ? []
+      : await queryAll('message', [['channel', 'in', channels]], [['channel', 'asc'], ['$createdAt', 'asc']]),
     listFeedback: async poolId => (await byParent('feedback', 'poolId', poolId)).reverse(),
+    listFeedbackByPools: async poolIds => poolIds.length === 0
+      ? []
+      : await queryAll('feedback', [['poolId', 'in', poolIds]], [['poolId', 'asc'], ['$createdAt', 'asc']]),
     listFeedbackByOwner: async ownerId => (await query('feedback', [['$ownerId', '==', ownerId]])).sort((a, b) => b.createdAt - a.createdAt),
     // No `$createdAt > 0` range here: Drive only accepts that range when the orderBy reaches
     // $createdAt without a gap, and `poolProposal` has proposalHash in between. Every document has a

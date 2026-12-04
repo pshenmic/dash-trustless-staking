@@ -4,9 +4,10 @@ import {
   fetchCreatorProfile, fetchHomeStats, fetchMyActivity, fetchOnchainShareOwners, fetchPoolEarnings, fetchPoolState, fetchPoolSummaries, fetchProposalSentiment, fetchGovernanceStats, fetchStatsSource,
   type ActionKind, type CreatorProfile, type OnchainOwnersResult, type PoolState, type PoolSummary, type ProposalSentiment, type StatsSource
 } from '../data/queries'
-import { fetchStakerBenchmark, fetchStakerProfile, type StakerProfile } from '../data/staker'
+import { fetchStakerBenchmark, fetchAllStakerEarnings, fetchStakerProfile, fetchStakerStatsDocuments, type AllStakerEarnings, type StakerProfile } from '../data/staker'
 import { dashscanHost, fetchProposals, type DashscanProposal } from '../data/dashscan'
 import type { AddressEarnings } from '../lib/staker'
+import type { StakerDocuments } from '../lib/stakerStats'
 import type { GovernanceStats } from '../lib/governanceStats'
 import type { Benchmark } from '../lib/economics'
 import type { HostingOptions } from '../data/types'
@@ -114,6 +115,33 @@ export function useStatsSource (): UseQueryResult<StatsSource> {
     queryFn: async () => await fetchStatsSource(platformFor(ref)),
     staleTime: 5 * 60_000,
     refetchInterval: 60_000
+  })
+}
+
+/**
+ * The staker panel's documents, read across both generations. One bulk query per kind, so it can poll
+ * without hammering the contract; the fold itself is pure (lib/stakerStats).
+ */
+export function useStakerStatsSource (): UseQueryResult<StakerDocuments> {
+  return useQuery({
+    queryKey: ['staker-stats', 'documents'],
+    queryFn: fetchStakerStatsDocuments,
+    staleTime: 2 * 60_000,
+    refetchInterval: 2 * 60_000
+  })
+}
+
+/**
+ * All registered shares' earnings, measured one payout address at a time until Dashscan grows a bulk
+ * route. Deliberately slow and not retried: a failed read stays "unknown" for the cache window.
+ */
+export function useAllStakerEarnings (): UseQueryResult<AllStakerEarnings> {
+  return useQuery({
+    queryKey: ['staker-stats', 'earnings'],
+    queryFn: fetchAllStakerEarnings,
+    staleTime: 10 * 60_000,
+    refetchInterval: 10 * 60_000,
+    retry: false
   })
 }
 

@@ -2,6 +2,7 @@ import { useMemo, type ReactNode } from 'react'
 import { Cell, Pie, PieChart, ResponsiveContainer } from 'recharts'
 import { Dash } from '../components/bits'
 import { LockedChart } from '../components/home/LockedChart'
+import { StakerPanel } from '../components/stats/StakerPanel'
 import { errorMessage } from '../components/Toast'
 import { Card, Loading, Notice, PageHeader, Stat } from '../components/ui'
 import { useStatsSource } from '../hooks/data'
@@ -35,7 +36,7 @@ export function StatsPage (): ReactNode {
     <div className='flex flex-col gap-10'>
       <PageHeader
         title='Statistics'
-        subtitle='Everything the numbers on the home page come from, measured from Platform documents alone.'
+        subtitle='Everything the numbers on the home page come from, plus the stakers behind them. Pool figures are Platform documents alone; staker earnings are measured from chain payouts.'
       />
 
       {error != null && <Notice tone='error' title='Could not load the pool statistics'>{errorMessage(error)}</Notice>}
@@ -78,6 +79,8 @@ export function StatsPage (): ReactNode {
                 </Card>
               </div>
             </section>
+
+            <StakerPanel />
           </>
           )}
     </div>
