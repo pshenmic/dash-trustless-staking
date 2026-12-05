@@ -2,7 +2,7 @@ import type {
   ChainTx, Consent, Duffs, Feedback, Funding, Join, Lock, MasternodeEntry, Message, Outpoint,
   Pool, PoolMeta, Prevout, Release, Vote
 } from '../lib/types'
-import type { DissolutionContext, DissolutionVerdict } from '../lib/dissolution'
+import type { DissolutionContext, DissolutionExpectation, DissolutionVerdict } from '../lib/dissolution'
 
 /*
  * The UI talks to three sources. Today they are mocked (src/data/mock); the live versions are:
@@ -158,7 +158,7 @@ export interface TxBuilder {
   /** The final tx with all join signatures and scriptSigs, and its txid (= proTxHash) */
   combine: (tx: RegistrationTx, signatures: string[], scriptSigs: string[][], feeScriptSigs?: string[]) => { hex: string, txid: string }
   /** Checks a pasted unilateral ProDisTx: signed, spends this masternode's collateral, refunds every share */
-  verifyDissolution: (ctx: DissolutionContext, signedHex: string) => DissolutionVerdict
+  verifyDissolution: (ctx: DissolutionContext, signedHex: string, expected?: DissolutionExpectation) => DissolutionVerdict
 }
 
 export interface HostingTerms {

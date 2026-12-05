@@ -7,6 +7,7 @@ import { signCompact } from './compactSignature'
 import { MAX_DISSOLVE_FEE } from './consensus'
 import { rawDigest } from './registration'
 import { verifyDissolution, type DissolutionContext } from './dissolution'
+import { previewUnilateralDissolve } from './rules'
 import { signDissolutionWithKey } from './signDissolution'
 import type { Join } from './types'
 
@@ -14,6 +15,9 @@ const PRO_TX_HASH = 'ab'.repeat(32)
 const COLLATERAL_INDEX = 3
 const PENALTY = 500_000_000
 const FEE = 100_000
+const REGISTERED_HEIGHT = 500
+const EARLY_BLOCKS = 17_280
+const HEIGHT = 510
 
 const keys = Array.from({ length: 3 }, () => new PrivateKey(randomBytes(32), Network.Testnet, true))
 const amounts = [50_000_000_000, 30_000_000_000, 20_000_000_000]
@@ -33,11 +37,13 @@ const ctx: DissolutionContext = {
   proTxHash: PRO_TX_HASH,
   collateralIndex: COLLATERAL_INDEX,
   members,
-  earlyPeriodBlocks: 17_280,
+  earlyPeriodBlocks: EARLY_BLOCKS,
   earlyPenalty: PENALTY,
-  registeredHeight: 500,
-  height: 510
+  registeredHeight: REGISTERED_HEIGHT,
+  height: HEIGHT
 }
+
+const ctxAt = (height: number): DissolutionContext => ({ ...ctx, height })
 
 interface BuildOptions {
   actorIndex?: number
@@ -48,21 +54,31 @@ interface BuildOptions {
   actorDelta?: number
 }
 
-function build (options: BuildOptions = {}): Transaction {
+/** Core pays the non-actor shares in order, then the actor last — never the actor first */
+function buildAt (height: number, options: BuildOptions = {}): Transaction {
   const actorIndex = options.actorIndex ?? 0
   const fee = options.fee ?? FEE
-  const values = amounts.map((_, index) => index === actorIndex && index === 0
-    ? amounts[0] - PENALTY
-    : index === 0 ? amounts[0] - PENALTY : amounts[index] + Math.round(PENALTY * (index === 1 ? 0.6 : 0.4)))
-  values[actorIndex] += (options.actorDelta ?? 0) - fee
+  const preview = previewUnilateralDissolve(
+    amounts, actorIndex, EARLY_BLOCKS, PENALTY, REGISTERED_HEIGHT, height, fee
+  )
+  const values = [...preview.refunds]
+  values[actorIndex] += options.actorDelta ?? 0
+
+  const outputs: Output[] = []
+  ctx.members.forEach((_, index) => {
+    if (index !== actorIndex) outputs.push(new Output(BigInt(values[index]), p2pkh(keys[index])))
+  })
+  outputs.push(new Output(BigInt(values[actorIndex]), p2pkh(keys[actorIndex])))
 
   return new Transaction(
     [new Input(PRO_TX_HASH, COLLATERAL_INDEX, options.scriptSig ?? new Script(), 0xffffffff)],
-    values.map((value, index) => new Output(BigInt(value), p2pkh(keys[index]))),
+    outputs,
     0, 3, TransactionType.TRANSACTION_PROVIDER_DISSOLVE,
     new ExtraPayload.ProDisTx(1, PRO_TX_HASH, actorIndex, ['00'.repeat(65)])
   )
 }
+
+const build = (options: BuildOptions = {}): Transaction => buildAt(HEIGHT, options)
 
 function sign (tx: Transaction, signerIndex = 0): string {
   const digest = rawDigest(tx.dissolveSignHash())
@@ -73,12 +89,88 @@ function sign (tx: Transaction, signerIndex = 0): string {
   return tx.hex()
 }
 
+/** Every owner signs and no penalty is owed: the exiting share pays only the fee */
+function unanimous (): Transaction {
+  const values = [...amounts]
+  values[0] -= FEE
+  const outputs: Output[] = []
+  ctx.members.forEach((_, index) => {
+    if (index !== 0) outputs.push(new Output(BigInt(values[index]), p2pkh(keys[index])))
+  })
+  outputs.push(new Output(BigInt(values[0]), p2pkh(keys[0])))
+
+  const tx = new Transaction(
+    [new Input(PRO_TX_HASH, COLLATERAL_INDEX, new Script(), 0xffffffff)],
+    outputs,
+    0, 3, TransactionType.TRANSACTION_PROVIDER_DISSOLVE,
+    new ExtraPayload.ProDisTx(1, PRO_TX_HASH, 0, Array.from({ length: keys.length }, () => '00'.repeat(65)))
+  )
+  // The sign hash commits to the signature count, so it must be computed with all three slots in place
+  const digest = rawDigest(tx.dissolveSignHash())
+  if (tx.extraPayload instanceof ExtraPayload.ProDisTx) {
+    tx.extraPayload.sigs = keys.map(key => signCompact(digest, key))
+  }
+  return tx
+}
+
 describe('verifyDissolution', () => {
   test('accepts a unilateral dissolution signed by the actor', () => {
     const verdict = verifyDissolution(ctx, sign(build()))
 
     expect(verdict.findings).toEqual([])
     expect(verdict.ok).toBe(true)
+  })
+
+  test('accepts a late exit where the fee comes out of the exiting share', () => {
+    // Well past the early period: the actor pays the fee, the others get their principal back
+    const height = REGISTERED_HEIGHT + EARLY_BLOCKS + 1_000
+    const verdict = verifyDissolution(ctxAt(height), sign(buildAt(height)))
+
+    expect(verdict.findings).toEqual([])
+    expect(verdict.ok).toBe(true)
+  })
+
+  test('the first penalty-free block is judged at the block the transaction enters', () => {
+    // At this tip the spend height is exactly registeredHeight + earlyPeriodBlocks: no penalty.
+    // Judging the tip instead of tip+1 would still call this an early exit.
+    const height = REGISTERED_HEIGHT + EARLY_BLOCKS - 1
+    const verdict = verifyDissolution(ctxAt(height), sign(buildAt(height)))
+
+    expect(verdict.findings).toEqual([])
+    expect(verdict.ok).toBe(true)
+  })
+
+  test('accepts the mined 600/400 late exit with a 0.001 DASH fee', () => {
+    const share = (key: PrivateKey, amount: number): Join => ({
+      id: `join-${amount}`,
+      amount,
+      refundAddress: key.getPublicKey().getAddress(Network.Testnet),
+      ownerAddress: key.getPublicKey().getAddress(Network.Testnet)
+    }) as unknown as Join
+    const late: DissolutionContext = {
+      ...ctx,
+      members: [share(keys[0], 600_00000000), share(keys[1], 400_00000000)],
+      height: REGISTERED_HEIGHT + EARLY_BLOCKS + 5
+    }
+
+    // The 400 DASH share exits: 600 DASH to the other member, 399.999 back — the fee is theirs to pay
+    const tx = new Transaction(
+      [new Input(PRO_TX_HASH, COLLATERAL_INDEX, new Script(), 0xffffffff)],
+      [
+        new Output(600_00000000n, p2pkh(keys[0])),
+        new Output(400_00000000n - 100_000n, p2pkh(keys[1]))
+      ],
+      0, 3, TransactionType.TRANSACTION_PROVIDER_DISSOLVE,
+      new ExtraPayload.ProDisTx(1, PRO_TX_HASH, 1, ['00'.repeat(65)])
+    )
+    const digest = rawDigest(tx.dissolveSignHash())
+    if (tx.extraPayload instanceof ExtraPayload.ProDisTx) tx.extraPayload.sigs = [signCompact(digest, keys[1])]
+
+    expect(verifyDissolution(late, tx.hex()).findings).toEqual([])
+  })
+
+  test('a unanimous exit needs no penalty in the early period', () => {
+    expect(verifyDissolution(ctx, unanimous().hex()).findings).toEqual([])
   })
 
   test('rejects an output changed after signing', () => {
@@ -100,6 +192,25 @@ describe('verifyDissolution', () => {
       .toContain('Signature 1 was not made by the share 2 owner key')
   })
 
+  test('rejects a pasted exit that is not the one the member chose', () => {
+    const other = sign(build({ actorIndex: 1 }), 1)
+
+    expect(verifyDissolution(ctx, other, { actorIndex: 0 }).findings)
+      .toContain('The dissolution exits share 2, not your share 1')
+    expect(verifyDissolution(ctx, sign(build()), { fee: FEE + 1 }).findings)
+      .toContain(`The dissolution pays ${FEE} duffs of fee, not the ${FEE + 1} duffs you entered`)
+  })
+
+  test('rejects refunds out of share order, as Core does', () => {
+    const tx = build()
+    const [first, second] = tx.outputs
+    tx.outputs[0] = second
+    tx.outputs[1] = first
+
+    expect(verifyDissolution(ctx, sign(tx)).findings)
+      .toContain('Output 1 does not pay share 2\'s refund address')
+  })
+
   test('rejects an input that carries a scriptSig or spends something else', () => {
     expect(verifyDissolution(ctx, sign(build({ scriptSig: Script.fromHex('51') }))).findings)
       .toContain('The input carries a scriptSig; a dissolution authorises through its payload signatures')
@@ -113,15 +224,13 @@ describe('verifyDissolution', () => {
   })
 
   test('rejects a refund below what the share is owed', () => {
-    // Move part of the second share's bonus into the actor's output: total, fee and signature stay valid
-    const shifted = Math.round(PENALTY * 0.6) + 1
+    // Move one duff from the second share's bonus into the actor's output: total and signature stay valid
     const tx = build()
-    tx.outputs[1].satoshis -= BigInt(shifted)
-    tx.outputs[0].satoshis += BigInt(shifted)
-    const paid = 30_000_000_000 + Math.round(PENALTY * 0.6) - shifted
+    tx.outputs[0].satoshis -= 1n
+    tx.outputs[2].satoshis += 1n
 
     expect(verifyDissolution(ctx, sign(tx)).findings)
-      .toContain(`Share 2 is refunded ${paid} duffs, at least 30000000000 expected`)
+      .toContain('Share 2 is refunded 30299999999 duffs, at least 30300000000 expected')
   })
 
   test('rejects input that is not the collateral and a non-dissolve payload', () => {

@@ -6,7 +6,7 @@ import { mockDissolutionHex } from '../data/mock/mockTxBuilder'
 import type { MemberState, PoolState } from '../data/queries'
 import { useWrite } from '../hooks/data'
 import { DEFAULT_DISSOLVE_FEE, MAX_DISSOLVE_FEE } from '../lib/consensus'
-import type { DissolutionContext, DissolutionVerdict } from '../lib/dissolution'
+import type { DissolutionContext, DissolutionExpectation, DissolutionVerdict } from '../lib/dissolution'
 import { blocksToDuration, formatDash, parseDash, shortId } from '../lib/format'
 import { markDissolutionBroadcast } from '../lib/pendingDissolution'
 import { previewUnilateralDissolve } from '../lib/rules'
@@ -48,7 +48,10 @@ export function DissolveDialog ({ state, member, open, onOpenChange }: Props): R
     registeredHeight: state.registeredHeight,
     height: state.height
   }
-  const verdict = checkDissolution(context, signed)
+  const verdict = checkDissolution(context, signed, {
+    actorIndex: member.shareIndex,
+    ...(fee != null ? { fee } : {})
+  })
   const signedValid = verdict?.ok === true
   const command = `protx shared_dissolve ${proTxHash} ${member.shareIndex} ${fee ?? DEFAULT_DISSOLVE_FEE} false`
 
@@ -216,10 +219,10 @@ export function DissolveDialog ({ state, member, open, onOpenChange }: Props): R
 }
 
 /** Verification must never take the dialog down with it: a throw becomes a finding */
-function checkDissolution (ctx: DissolutionContext, signedHex: string): DissolutionVerdict | null {
+function checkDissolution (ctx: DissolutionContext, signedHex: string, expected?: DissolutionExpectation): DissolutionVerdict | null {
   if (signedHex.trim() === '') return null
   try {
-    return backend.tx.verifyDissolution(ctx, signedHex)
+    return backend.tx.verifyDissolution(ctx, signedHex, expected)
   } catch (e) {
     return { ok: false, findings: [errorMessage(e)] }
   }

@@ -3,6 +3,7 @@ import { addressToKeyId, addressToScript } from './address.js'
 import { toHex } from './bytes.js'
 import { verifyCompact } from './compactSignature.js'
 import { MAX_DISSOLVE_FEE } from './consensus.js'
+import { mulDiv } from './money.js'
 import { rawDigest } from './registration.js'
 import type { Duffs, Join } from './types.js'
 
@@ -23,12 +24,21 @@ export interface DissolutionVerdict {
   findings: string[]
 }
 
+/** What the member chose in the dialog: the pasted transaction must be the same exit */
+export interface DissolutionExpectation {
+  actorIndex?: number
+  fee?: Duffs
+}
+
 /**
  * Checks a ProDisTx built and signed in a wallet: it must spend this masternode's collateral, refund
- * every share, keep the fee within the consensus cap, and carry a compact signature by the actor (or by
- * every share owner for a unanimous one) over the dissolve digest.
+ * every share in Core's order, keep the fee within the consensus cap, and carry a compact signature by
+ * the actor (or by every share owner for a unanimous one) over the dissolve digest.
+ *
+ * The period is judged at the block the transaction would enter (`height + 1`), as Core does, and the
+ * exiting share may pay the fee in either period — after the early period it pays nothing else.
  */
-export function verifyDissolution (ctx: DissolutionContext, signedHex: string): DissolutionVerdict {
+export function verifyDissolution (ctx: DissolutionContext, signedHex: string, expected: DissolutionExpectation = {}): DissolutionVerdict {
   const findings: string[] = []
   let tx: Transaction
 
@@ -50,6 +60,9 @@ export function verifyDissolution (ctx: DissolutionContext, signedHex: string): 
 
   if (payload.actorIndex >= ctx.members.length) {
     findings.push(`The actor index ${payload.actorIndex} is outside the share table`)
+  }
+  if (expected.actorIndex != null && payload.actorIndex !== expected.actorIndex) {
+    findings.push(`The dissolution exits share ${payload.actorIndex + 1}, not your share ${expected.actorIndex + 1}`)
   }
 
   if (tx.inputs.length !== 1) {
@@ -85,27 +98,68 @@ export function verifyDissolution (ctx: DissolutionContext, signedHex: string): 
 
   if (fee < 0) findings.push(`The outputs exceed the collateral by ${-fee} duffs`)
   if (fee > MAX_DISSOLVE_FEE) findings.push(`The fee ${fee} duffs is above the consensus cap of ${MAX_DISSOLVE_FEE} duffs`)
-
-  if (tx.outputs.length !== ctx.members.length) {
-    findings.push(`A dissolution pays every share: ${ctx.members.length} outputs expected, ${tx.outputs.length} found`)
+  if (expected.fee != null && fee !== expected.fee) {
+    findings.push(`The dissolution pays ${fee} duffs of fee, not the ${expected.fee} duffs you entered`)
   }
 
-  const early = ctx.registeredHeight != null && ctx.height - ctx.registeredHeight < ctx.earlyPeriodBlocks
-  const feeShare = Math.max(0, fee)
-  ctx.members.forEach((member, index) => {
-    // The actor takes the remainder, so the fee comes out of their refund on top of any penalty
-    const minimum = index === payload.actorIndex && early
-      ? member.amount - ctx.earlyPenalty - feeShare
-      : member.amount
-    const script = toHex(addressToScript(member.refundAddress, 'testnet'))
-    const paid = tx.outputs
-      .filter(output => output.script.hex() === script)
-      .reduce((sum, output) => sum + Number(output.satoshis), 0)
+  if (payload.actorIndex >= ctx.members.length) {
+    return { ok: false, findings: [...new Set(findings)] }
+  }
 
-    if (paid < minimum) {
-      findings.push(`Share ${index + 1} is refunded ${paid === 0 ? 'nothing' : `${paid} duffs`}, at least ${minimum} expected`)
+  const unanimous = sigCount === ctx.members.length
+  // Core checks the block the transaction enters, not the tip it was built on
+  const early = ctx.registeredHeight != null &&
+    ctx.height + 1 - ctx.registeredHeight < ctx.earlyPeriodBlocks
+  // A unanimous exit consents to its outputs, and after the early period nothing is owed to the others
+  const requiredPenalty = unanimous || !early ? 0 : ctx.earlyPenalty
+  const feeShare = Math.max(0, fee)
+
+  // Core pays the other shares in share order, then optionally the exiting share last — no other
+  // outputs, and a present actor output must be non-zero
+  const nonActors = ctx.members.map((_, index) => index).filter(index => index !== payload.actorIndex)
+  const nonActorTotal = nonActors.reduce((sum, index) => sum + ctx.members[index].amount, 0)
+  if (tx.outputs.length !== nonActors.length && tx.outputs.length !== nonActors.length + 1) {
+    findings.push(`A dissolution pays ${nonActors.length} shares in order and optionally the exiting share last, ${tx.outputs.length} outputs found`)
+  } else {
+    let bonusTotal = 0
+    nonActors.forEach((memberIndex, outIndex) => {
+      const member = ctx.members[memberIndex]
+      const output = tx.outputs[outIndex]
+      if (output.script.hex() !== toHex(addressToScript(member.refundAddress, 'testnet'))) {
+        findings.push(`Output ${outIndex + 1} does not pay share ${memberIndex + 1}'s refund address`)
+        return
+      }
+      const bonus = Number(output.satoshis) - member.amount
+      bonusTotal += bonus
+      const floor = mulDiv(requiredPenalty, member.amount, nonActorTotal)
+      if (bonus < floor) {
+        findings.push(`Share ${memberIndex + 1} is refunded ${Number(output.satoshis)} duffs, at least ${member.amount + floor} expected`)
+      }
+    })
+
+    const actor = ctx.members[payload.actorIndex]
+    // The fee comes out of the exiting share in either period; the penalty only while the pool is early
+    const actorMinimum = actor.amount - requiredPenalty - feeShare
+    const actorOutput = tx.outputs.length === nonActors.length + 1 ? tx.outputs[tx.outputs.length - 1] : null
+    if (actorOutput != null) {
+      if (actorOutput.script.hex() !== toHex(addressToScript(actor.refundAddress, 'testnet'))) {
+        findings.push('The last output does not pay the exiting share’s refund address')
+      } else if (Number(actorOutput.satoshis) === 0) {
+        findings.push('The exiting share’s output is zero; omit the output instead')
+      } else if (Number(actorOutput.satoshis) < actorMinimum) {
+        findings.push(`Share ${payload.actorIndex + 1} is refunded ${Number(actorOutput.satoshis)} duffs, at least ${actorMinimum} expected`)
+      }
+    } else if (actorMinimum > 0) {
+      findings.push(`The exiting share is paid nothing, at least ${actorMinimum} duffs expected`)
     }
-  })
+
+    if (bonusTotal < requiredPenalty) {
+      findings.push(`The other shares receive ${bonusTotal} duffs of the ${requiredPenalty} duff penalty`)
+    }
+    if (!unanimous && bonusTotal > ctx.earlyPenalty) {
+      findings.push(`The other shares receive ${bonusTotal} duffs, above the ${ctx.earlyPenalty} duff penalty`)
+    }
+  }
 
   return { ok: findings.length === 0, findings: [...new Set(findings)] }
 }
