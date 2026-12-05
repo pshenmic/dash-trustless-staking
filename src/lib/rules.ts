@@ -4,6 +4,7 @@ import {
 import { decodeAddress } from './address'
 import { isOperatorKeyPoint } from './bls'
 import { formatDash, shortId } from './format'
+import { mulDiv } from './money'
 import type { Spend } from './spent'
 import type { Duffs, FeePayer, Join, Pool } from './types'
 
@@ -368,7 +369,7 @@ export function splitByShares (total: Duffs, amounts: Duffs[]): Duffs[] {
   let paid = 0
   return amounts.map((amount, i) => {
     if (i === amounts.length - 1) return total - paid
-    const part = Math.floor((total * amount) / weightTotal)
+    const part = mulDiv(total, amount, weightTotal)
     paid += part
     return part
   })

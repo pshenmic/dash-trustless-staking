@@ -3,7 +3,8 @@ import { encodeAddress } from './address'
 import { DUFFS_PER_DASH } from './consensus'
 import {
   entryFeeProblems, joinProblems, payoutScriptProblems, selectionProblems, onchainOwnerProblems,
-  poolTermProblems, shareOwnerConflicts, shareProblems, signerProblem, spentProblems, validatePoolTerms
+  poolTermProblems, previewUnilateralDissolve, shareOwnerConflicts, shareProblems, signerProblem,
+  spentProblems, splitByShares, validatePoolTerms
 } from './rules'
 import type { Join, Pool } from './types'
 
@@ -299,5 +300,27 @@ describe('signerProblem', () => {
 
   test('a logged-out visitor is asked to log in', () => {
     expect(signerProblem('idAlice', null)).toBe('Log in with the identity that holds this share')
+  })
+})
+
+describe('splitByShares — issue #40', () => {
+  const amounts = [500 * DUFFS_PER_DASH, 300 * DUFFS_PER_DASH, 200 * DUFFS_PER_DASH]
+  const penalty = 307_446_335
+
+  test('the 500/300/200 split keeps the exact floor on every recipient', () => {
+    const bonus = splitByShares(penalty, [amounts[1], amounts[2]])
+    expect(bonus).toEqual([184_467_801, 122_978_534])
+    expect(bonus[0] + bonus[1]).toBe(penalty)
+  })
+
+  test('the dissolution preview pays each remaining share Core’s floor', () => {
+    const preview = previewUnilateralDissolve(amounts, 0, 17_280, penalty, 1_000, 1_001, 0)
+    expect(preview.early).toBe(true)
+    expect(preview.refunds).toEqual([
+      50_000_000_000 - penalty,
+      30_000_000_000 + 184_467_801,
+      20_000_000_000 + 122_978_534
+    ])
+    expect(preview.refunds.reduce((s, r) => s + r, 0)).toBe(100_000_000_000)
   })
 })
