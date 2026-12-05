@@ -110,7 +110,9 @@ export function verifyDissolution (ctx: DissolutionContext, signedHex: string, e
   // Core checks the block the transaction enters, not the tip it was built on
   const early = ctx.registeredHeight != null &&
     ctx.height + 1 - ctx.registeredHeight < ctx.earlyPeriodBlocks
-  // A unanimous exit consents to its outputs, and after the early period nothing is owed to the others
+  // A unanimous exit consents to its outputs, and after the early period nothing has to be paid to
+  // the others — but Core's validity is monotone: the floor drops to zero while the bonus cap stays
+  // at the configured penalty, so an exit that paid the penalty in the early period remains valid.
   const requiredPenalty = unanimous || !early ? 0 : ctx.earlyPenalty
   const feeShare = Math.max(0, fee)
 
@@ -138,8 +140,10 @@ export function verifyDissolution (ctx: DissolutionContext, signedHex: string, e
     })
 
     const actor = ctx.members[payload.actorIndex]
-    // The fee comes out of the exiting share in either period; the penalty only while the pool is early
-    const actorMinimum = actor.amount - requiredPenalty - feeShare
+    // The fee comes out of the exiting share in either period. A unilateral exit can also leave the
+    // others up to the configured penalty at any height (Core drops the floor but keeps the cap), so
+    // its worst case is that penalty; a unanimous exit is bounded only by its signatures.
+    const actorMinimum = actor.amount - (unanimous ? 0 : ctx.earlyPenalty) - feeShare
     const actorOutput = tx.outputs.length === nonActors.length + 1 ? tx.outputs[tx.outputs.length - 1] : null
     if (actorOutput != null) {
       if (actorOutput.script.hex() !== toHex(addressToScript(actor.refundAddress, 'testnet'))) {

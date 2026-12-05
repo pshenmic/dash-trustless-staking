@@ -130,6 +130,26 @@ describe('verifyDissolution', () => {
     expect(verdict.ok).toBe(true)
   })
 
+  test('a penalty-paying exit signed in the early period stays valid after it', () => {
+    // One signed standby, verified unchanged on both sides of the boundary (Core: once valid, always valid)
+    const standby = sign(build())
+    const boundary = REGISTERED_HEIGHT + EARLY_BLOCKS - 1
+
+    expect(verifyDissolution(ctx, standby).findings).toEqual([])
+    expect(verifyDissolution(ctxAt(boundary), standby).findings).toEqual([])
+    expect(verifyDissolution(ctxAt(boundary + 10_000), standby).findings).toEqual([])
+  })
+
+  test('a unilateral exit cannot pay the others more than the configured penalty', () => {
+    // One duff moved from the actor to the first non-actor, on top of the full penalty already paid
+    const tx = build()
+    tx.outputs[0].satoshis += 1n
+    tx.outputs[2].satoshis -= 1n
+
+    expect(verifyDissolution(ctx, sign(tx)).findings)
+      .toContain(`The other shares receive ${PENALTY + 1} duffs, above the ${PENALTY} duff penalty`)
+  })
+
   test('the first penalty-free block is judged at the block the transaction enters', () => {
     // At this tip the spend height is exactly registeredHeight + earlyPeriodBlocks: no penalty.
     // Judging the tip instead of tip+1 would still call this an early exit.
