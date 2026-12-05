@@ -119,9 +119,11 @@ export interface ChainSource {
 export interface RegistrationMember {
   join: Join
   feeShare: Duffs
+  /** The entry fee this share pays to the creator; 0 when the pool charges none */
+  entryFee: Duffs
   /** Sum of input values; null while any input value is unknown */
   inputTotal: Duffs | null
-  /** inputTotal - amount - feeShare; null while unknown */
+  /** What the transaction actually returns to this share's change address; 0 when nothing is paid out */
   change: Duffs | null
 }
 

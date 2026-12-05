@@ -9,7 +9,6 @@ import {
   withJoinSignatures as withJoinSignaturesLib,
   type RegistrationTx as LibRegistration
 } from '../../lib/registration'
-import { memberFeeShares } from '../../lib/rules'
 import type { Duffs, Join, Outpoint, Pool, Prevout } from '../../lib/types'
 import { verifyDissolution as verifyDissolutionLib } from '../../lib/dissolution'
 import type { RegistrationTx, TxBuilder } from '../types'
@@ -26,7 +25,6 @@ export function createLiveTxBuilder (): TxBuilder {
     buildRegistration (pool: Pool, members: Join[], inputValues: Map<string, Duffs | null>, feeInputs: Outpoint[] = [], feeChangeAddress?: string): RegistrationTx {
       const registration = buildLibRegistration(pool, members, inputValues, feeInputs, feeChangeAddress)
       built.set(registration.unsignedHex, registration)
-      const shares = memberFeeShares(pool.fee ?? 0, members.length, pool.feePayer)
 
       return {
         unsignedHex: registration.unsignedHex,
@@ -35,20 +33,15 @@ export function createLiveTxBuilder (): TxBuilder {
         problems: registration.problems,
         feeInputs,
         ...(feeChangeAddress != null && feeChangeAddress !== '' ? { feeChangeAddress } : {}),
-        members: members.map((join, index) => {
-          let total: Duffs | null = 0
-          for (const input of join.inputs) {
-            const value = inputValues.get(`${input.txid}:${input.vout}`)
-            if (value == null) { total = null; break }
-            total += Number(value)
-          }
-          return {
-            join,
-            feeShare: shares[index],
-            inputTotal: total,
-            change: total == null ? null : total - join.amount - shares[index]
-          }
-        })
+        // The ledger comes from the builder that made the transaction: recomputing it here is how the
+        // signing screen came to promise change the registration never paid (issue #39).
+        members: registration.members.map((member, index) => ({
+          join: members[index],
+          feeShare: member.feeShare,
+          entryFee: member.entryFee,
+          inputTotal: member.inputTotal,
+          change: member.change
+        }))
       }
     },
 

@@ -153,8 +153,19 @@ export function SignPanel ({ kind, state, member, onFeeSignature }: { kind: Kind
           {me.join.rewardAddress != null && (
             <KeyValue label='Reward address'><span className='font-mono text-small break-all'>{me.join.rewardAddress}</span></KeyValue>
           )}
+          <KeyValue label='Your wallet pays'>{me.inputTotal == null ? 'Unknown' : formatDash(me.inputTotal)}</KeyValue>
           <KeyValue label='Your fee share'>{formatDash(me.feeShare)}</KeyValue>
-          <KeyValue label='Change back to you'>{me.change == null ? 'Unknown' : formatDash(me.change)}</KeyValue>
+          {(me.entryFee ?? 0) > 0 && (
+            <>
+              <KeyValue label='Entry fee'>{formatDash(me.entryFee)}</KeyValue>
+              <KeyValue label='Entry fee goes to'>
+                <span className='font-mono text-small break-all'>{state.pool.entryFeeAddress ?? '—'}</span>
+              </KeyValue>
+            </>
+          )}
+          <KeyValue label='Change back to you'>
+            {me.change == null ? 'Unknown' : me.change === 0 ? 'None — funded exactly' : formatDash(me.change)}
+          </KeyValue>
           <KeyValue label='Operator fee'>{formatBasisPoints(state.pool.operatorReward)}</KeyValue>
           <KeyValue label='Early exit'>
             {state.pool.earlyPenalty === 0 ? 'Free' : `${formatDash(state.pool.earlyPenalty)} for ${blocksToDuration(state.pool.earlyPeriodBlocks)}`}

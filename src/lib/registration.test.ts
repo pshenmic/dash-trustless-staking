@@ -61,6 +61,38 @@ describe('buildFundingTx', () => {
     expect(payout?.satoshis).toBe(10_00000000n)
     // No change output remains: both members spent their whole UTXO on the share plus the fee
     expect(result.tx.outputs.length).toBe(1)
+    // The ledger the signing screen reads says the same thing as the transaction (issue #39)
+    expect(result.members.map(m => m.change)).toEqual([0, 0])
+    expect(result.members.map(m => m.inputTotal)).toEqual([305_00000000, 305_00000000])
+    expect(result.members.map(m => m.entryFee)).toEqual([5_00000000, 5_00000000])
+  })
+
+  test('the ledger reports the change actually paid out, entry fee deducted', () => {
+    const entryPool: Pool = { ...pool, feePayer: 'creator', entryFee: 5_00000000, entryFeeAddress: '76a914' + 'ee'.repeat(20) + '88ac' }
+    const a = join('a', [{ txid: '11'.repeat(32), vout: 0 }], 'aa', 300_00000000)
+    const b = join('b', [{ txid: '22'.repeat(32), vout: 0 }], 'bb', 300_00000000)
+    const feeInput = { txid: '33'.repeat(32), vout: 0 }
+    // One extra DASH per member beyond the share and the entry fee
+    const values = new Map([
+      ['11'.repeat(32) + ':0', 306_00000000],
+      ['22'.repeat(32) + ':0', 306_00000000],
+      ['33'.repeat(32) + ':0', 100_000]
+    ])
+    const result = buildFundingTx(entryPool, [a, b], values, [feeInput])
+    expect(result.problems).toEqual([])
+    expect(result.members.map(m => m.change)).toEqual([1_00000000, 1_00000000])
+    // Two member change outputs plus the single 10 DASH entry-fee payout
+    expect(result.tx.outputs).toHaveLength(3)
+  })
+
+  test('the ledger keeps the network fee share and the entry fee apart when members pay both', () => {
+    const entryPool: Pool = { ...pool, feePayer: 'members', entryFee: 5_00000000, entryFeeAddress: '76a914' + 'ee'.repeat(20) + '88ac' }
+    const a = join('a', [{ txid: '11'.repeat(32), vout: 0 }], 'aa', 300_00000000)
+    // pool.fee is 100_000 duffs, all of it on the only member, plus the 5 DASH entry fee
+    const values = new Map([['11'.repeat(32) + ':0', 305_00100000]])
+    const result = buildFundingTx(entryPool, [a], values)
+    expect(result.problems).toEqual([])
+    expect(result.members[0]).toMatchObject({ inputTotal: 305_00100000, feeShare: 100_000, entryFee: 5_00000000, change: 0 })
   })
 
   test('names the entry fee when a share cannot cover it', () => {

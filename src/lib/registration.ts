@@ -43,7 +43,20 @@ function ownerHex (addressOrScript: string): string { return toScript(addressOrS
 
 // ---- funding tx ----
 
-export interface FundingResult { hex: string; tx: Transaction; problems: string[] }
+export interface FundingResult { hex: string; tx: Transaction; problems: string[]; members: FundingMember[] }
+
+/** What one member's inputs and outputs are inside the funding transaction */
+export interface FundingMember {
+  joinId: string
+  /** Sum of the share's input values; null while one of them is unknown */
+  inputTotal: Duffs | null
+  /** This share's part of the registration fee; 0 when the creator pays it */
+  feeShare: Duffs
+  /** The entry fee charged to this share; 0 when the pool charges none */
+  entryFee: Duffs
+  /** What the transaction returns to the share's change address; 0 when nothing is paid out */
+  change: Duffs | null
+}
 
 export function buildFundingTx (
   pool: Pool,
@@ -73,12 +86,13 @@ export function buildFundingTx (
     commit(op, 'the creator fee input')
     inputs.push(new Input(op.txid, op.vout, new Script(), 0xffffffff))
   }
-  if (members.length === 0) return { hex: '', tx: new Transaction([], [], 0, 3, TransactionType.TRANSACTION_NORMAL), problems: ['No members'] }
+  if (members.length === 0) return { hex: '', tx: new Transaction([], [], 0, 3, TransactionType.TRANSACTION_NORMAL), problems: ['No members'], members: [] }
 
   const fee = pool.fee ?? 0
   const payer = pool.feePayer ?? 'members'
   const feeShares = memberFeeShares(fee, members.length, payer)
   const outputs: Output[] = []
+  const ledger: FundingMember[] = []
 
   // The creator's entry fee leaves as one output of this transaction, funded by every share. It is part
   // of the consented output set, so it is paid if and only if the registration is mined.
@@ -113,6 +127,14 @@ export function buildFundingTx (
       problems.push(`Share ${i + 1} is ${formatDash(-change)} short of ${needs.length === 1 ? needs[0] : `${needs.slice(0, -1).join(', ')} and ${needs[needs.length - 1]}`}`)
     } else if (change > 0 && change >= DUST_THRESHOLD) outputs.push(new Output(BigInt(change), toScript(member.changeAddress)))
     else if (change > 0) problems.push(`dust-change-dropped:${member.id}/${change}`)
+    ledger.push({
+      joinId: member.id,
+      inputTotal: known ? memberTotal : null,
+      feeShare,
+      entryFee: chargeEntryFee ? entryFee : 0,
+      // What actually leaves as an output: a dust remainder is dropped, never returned
+      change: !known ? null : change >= DUST_THRESHOLD ? change : change < 0 ? change : 0
+    })
   }
 
   if (payer === 'creator') {
@@ -136,7 +158,7 @@ export function buildFundingTx (
   }
 
   const tx = new Transaction(inputs, outputs, 0, 3, TransactionType.TRANSACTION_NORMAL)
-  return { hex: tx.hex(), tx, problems }
+  return { hex: tx.hex(), tx, problems, members: ledger }
 }
 
 // ---- registration tx ----
@@ -146,7 +168,7 @@ export interface RegistrationTx {
   collateralIndex: number; members: RegistrationMemberData[]; tx: Transaction; problems: string[]
   feeInputs: Outpoint[]; feeChangeAddress?: string
 }
-export interface RegistrationMemberData { joinId: string; shareIndex: number; inputCount: number }
+export interface RegistrationMemberData extends FundingMember { shareIndex: number; inputCount: number }
 
 function parseService (service: string): ExtNetInfo {
   const net = new ExtNetInfo()
@@ -198,7 +220,11 @@ export function buildRegistration (
   return {
     fundingHex: funding.hex, unsignedHex: tx.hex(), consentHash: hash,
     collateralIndex, tx,
-    members: members.map((m, i) => ({ joinId: m.id, shareIndex: i, inputCount: m.inputs.length })),
+    members: funding.members.map((member, i) => ({
+      ...member,
+      shareIndex: i,
+      inputCount: members[i].inputs.length
+    })),
     problems, feeInputs, feeChangeAddress
   }
 }

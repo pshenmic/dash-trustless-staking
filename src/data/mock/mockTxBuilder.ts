@@ -54,14 +54,15 @@ function isHex (value: string, minBytes: number): boolean {
 export const mockTxBuilder: TxBuilder = {
   buildRegistration (pool: Pool, members: Join[], inputValues: Map<string, Duffs | null>, feeInputs: Outpoint[] = [], feeChangeAddress?: string): RegistrationTx {
     const fees = memberFeeShares(pool.fee, members.length, pool.feePayer)
+    const entryFee = (pool.entryFee ?? 0) > 0 ? pool.entryFee as number : 0
     const problems: string[] = []
     const regMembers: RegistrationMember[] = members.map((join, i) => {
       const values = join.inputs.map(o => inputValues.get(outpointKey(o)) ?? null)
       const inputTotal = values.every(v => v != null) ? values.reduce<number>((s, v) => s + (v ?? 0), 0) : null
-      const change = inputTotal == null ? null : inputTotal - join.amount - fees[i]
+      const change = inputTotal == null ? null : inputTotal - join.amount - fees[i] - entryFee
       if (inputTotal == null) problems.push(`Share ${i + 1}: an input was not found on chain`)
       else if (change != null && change < 0) problems.push(`Share ${i + 1}: inputs are ${formatDash(-change)} short of amount + fee`)
-      return { join, feeShare: fees[i], inputTotal, change }
+      return { join, feeShare: fees[i], entryFee, inputTotal, change }
     })
     let feeChange = 0
     if (pool.feePayer === 'creator') {
