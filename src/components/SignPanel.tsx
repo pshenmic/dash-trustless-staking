@@ -153,7 +153,9 @@ export function SignPanel ({ kind, state, member, onFeeSignature }: { kind: Kind
           {me.join.rewardAddress != null && (
             <KeyValue label='Reward address'><span className='font-mono text-small break-all'>{me.join.rewardAddress}</span></KeyValue>
           )}
-          <KeyValue label='Your wallet pays'>{me.inputTotal == null ? 'Unknown' : formatDash(me.inputTotal)}</KeyValue>
+          <KeyValue label='Your wallet pays'>
+            {me.inputTotal == null || me.change == null ? 'Unknown' : formatDash(me.inputTotal - me.change)}
+          </KeyValue>
           <KeyValue label='Your fee share'>{formatDash(me.feeShare)}</KeyValue>
           {(me.entryFee ?? 0) > 0 && (
             <>
