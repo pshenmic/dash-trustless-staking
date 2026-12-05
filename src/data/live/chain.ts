@@ -1,4 +1,4 @@
-import { DashCoreSDK } from 'dash-core-sdk'
+import { BlockHeader, DashCoreSDK } from 'dash-core-sdk'
 import { decode } from 'cbor2'
 import { fromHex, toHex } from '../../lib/bytes'
 import { parseMnListDiff, SimplifiedMNList, type MnListEntry } from '../../lib/mnlist'
@@ -109,8 +109,32 @@ export function createLiveChain (dapiUrls: string[] = []): ChainSource {
     return parseOutputs(tx.raw)[outpoint.vout] ?? null
   }
 
+  // A mined block's header is immutable, so one lookup per height is enough however many pools
+  // registered in it
+  const blockTimes = new Map<number, number>()
+
+  // getBlock exists on the class but is absent from the published .d.ts
+  const blockClient = sdk as unknown as { getBlock: (query: { height: number }) => Promise<{ block?: Uint8Array | null }> }
+
+  const blockTime = async (height: number): Promise<number | null> => {
+    const cached = blockTimes.get(height)
+    if (cached != null) return cached
+
+    try {
+      const response = await resilient(`getBlock ${height}`, async () => await blockClient.getBlock({ height }))
+      const bytes = response.block
+      if (bytes == null) return null
+      const time = BlockHeader.fromBytes(bytes.slice(0, 80)).time * 1000
+      blockTimes.set(height, time)
+      return time
+    } catch {
+      return null
+    }
+  }
+
   return {
     getBestBlockHeight: async () => (await resilient('getBestBlockHeight', async () => await sdk.getBestBlockHeight())).height,
+    getBlockTime: async height => await blockTime(height),
 
     async getTransaction (txid) {
       const tx = await transaction(txid)

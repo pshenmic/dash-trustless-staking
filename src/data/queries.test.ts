@@ -5,6 +5,7 @@ import { HOSTING_VOTING_ADDRESS } from '../hosting'
 const mocks = vi.hoisted(() => ({
   getPool: vi.fn(), listJoins: vi.fn(), listLocks: vi.fn(),
   listPoolsByOperatorKey: vi.fn(), getBestBlockHeight: vi.fn(),
+  getBlockTime: vi.fn(),
   getMasternodeByOperatorKey: vi.fn(),
   listVotesByProposal: vi.fn(), listPools: vi.fn(), listJoinsByPools: vi.fn(),
   listPoolMetas: vi.fn(), listPoolMetasByPools: vi.fn()
@@ -20,6 +21,7 @@ vi.mock('./index', () => ({
     },
     chain: {
       getBestBlockHeight: mocks.getBestBlockHeight,
+      getBlockTime: mocks.getBlockTime,
       getMasternodeByOperatorKey: mocks.getMasternodeByOperatorKey
     },
     tx: {}
@@ -48,6 +50,7 @@ beforeEach(() => {
   mocks.listLocks.mockResolvedValue([])
   mocks.listPoolsByOperatorKey.mockResolvedValue([])
   mocks.getBestBlockHeight.mockResolvedValue(1_234_567)
+  mocks.getBlockTime.mockResolvedValue(null)
   mocks.getMasternodeByOperatorKey.mockResolvedValue(null)
   mocks.listVotesByProposal.mockResolvedValue([])
   mocks.listPools.mockResolvedValue([])

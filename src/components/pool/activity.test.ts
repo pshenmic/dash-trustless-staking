@@ -170,3 +170,26 @@ describe('poolEvents — a release is an act', () => {
     expect(poolEvents(state()).map(e => e.text).join(' ')).not.toContain('released the pool')
   })
 })
+
+describe('poolEvents — the registration carries the block time', () => {
+  const state = (over: Partial<PoolState> = {}): PoolState => ({
+    pool: { id: 'pool', ownerId: 'creator', createdAt: 0, name: 'Pool', description: '', archived: false },
+    joins: [], allJoins: [], lock: null, members: [], status: 'FORMED',
+    regTx: { txid: 'a'.repeat(64), height: 1_602_689 }, registeredAt: 1_767_000_000_000,
+    ...over
+  }) as unknown as PoolState
+  const registered = (s: PoolState): ReturnType<typeof poolEvents>[number] | undefined =>
+    poolEvents(s).find(e => e.text.startsWith('Registered on chain'))
+
+  test('the line sits at the block header time, so it sorts into the history', () => {
+    const event = registered(state())
+    expect(event?.text).toBe('Registered on chain at block 1,602,689')
+    expect(event?.at).toBe(1_767_000_000_000)
+  })
+
+  test('an unreadable header still names the block, without a moment', () => {
+    const event = registered(state({ registeredAt: null }))
+    expect(event?.text).toBe('Registered on chain at block 1,602,689')
+    expect(event?.at).toBeNull()
+  })
+})

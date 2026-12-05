@@ -91,6 +91,8 @@ export interface PlatformSource {
 
 export interface ChainSource {
   getBestBlockHeight: () => Promise<number>
+  /** Header time of a block in milliseconds since the epoch, so a chain event can carry a real moment */
+  getBlockTime: (height: number) => Promise<number | null>
   getTransaction: (txid: string) => Promise<ChainTx | null>
   /** Value of a transaction output, read from the funding tx via getTransaction. null if not found. */
   getOutputValue: (outpoint: Outpoint) => Promise<Duffs | null>

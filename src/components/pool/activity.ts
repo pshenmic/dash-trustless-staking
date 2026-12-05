@@ -53,8 +53,8 @@ export function poolMetaEvents (metas: PoolMeta[], pool: Pick<Pool, 'ownerId' | 
 }
 
 /**
- * The pool's lifecycle events, in the order they happened. Chain events have block heights rather than
- * timestamps, so they carry `at: null` and read after the documents.
+ * The pool's lifecycle events, in the order they happened. The registration carries its block's
+ * header time; a dissolution is inferred from absence, so it has no single moment and reads last.
  */
 /** First document reads "took a … share", later ones from the same identity read as an update */
 function joinEvents (joins: Join[]): PoolEvent[] {
@@ -122,7 +122,7 @@ export function poolEvents (state: PoolState, metas: PoolMeta[] = []): PoolEvent
   if (state.regTx != null) {
     chain.push(state.regTx.height == null
       ? { at: null, text: 'Registration broadcast, waiting for a block' }
-      : { at: null, text: `Registered on chain at block ${state.regTx.height.toLocaleString('en-US')}`, tone: 'mint' })
+      : { at: state.registeredAt, text: `Registered on chain at block ${state.regTx.height.toLocaleString('en-US')}`, tone: 'mint' })
   }
   // Status is a state, not an act. ERROR and REGISTERED add no line: the panel explains them, and an
   // activity row nobody caused reads as an action that never happened. Dissolution is different — it

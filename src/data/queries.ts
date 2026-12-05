@@ -403,6 +403,8 @@ export interface PoolState {
   regTx: ChainTx | null
   masternode: MasternodeEntry | null
   registeredHeight: number | null
+  /** Header time of the registration block in ms, so the activity line carries a real moment */
+  registeredAt: number | null
   height: number
   status: PoolStatus
   /** The dissolution this browser broadcast, until the chainlocked list catches up */
@@ -532,7 +534,7 @@ export async function fetchPoolState (poolId: string, preloaded?: Pool | null, p
 
   const base: PoolState = {
     pool, joins, allJoins: validJoins, lock, locks: poolLocks(pool, locks), releasedLock, releases: ownerReleases, members: [], feeFunding: null, lockProblems: termProblems, registration: null, finalTx: null,
-    regTx: null, masternode: null, registeredHeight: null, height, status: 'NEW', dissolutionTxid: null, stage: null,
+    regTx: null, masternode: null, registeredHeight: null, registeredAt: null, height, status: 'NEW', dissolutionTxid: null, stage: null,
     consentCount: 0, fundingCount: 0, operatorKey: { masternode: null, otherPools: [] }, prevouts: new Map(), spentInputs: new Map(), broadcastProblems: [], dataGaps: []
   }
   if (lock == null) {
@@ -627,6 +629,7 @@ export async function fetchPoolState (poolId: string, preloaded?: Pool | null, p
   let regTx: ChainTx | null = null
   let masternode: MasternodeEntry | null = null
   let registeredHeight: number | null = null
+  let registeredAt: number | null = null
   let masternodeListHeight: number | null = null
   let broadcastProblems: string[] = []
   if (allFunded && registration != null) {
@@ -651,10 +654,11 @@ export async function fetchPoolState (poolId: string, preloaded?: Pool | null, p
       : []
     regTx = await chain.getTransaction(finalTx.txid)
     if (regTx?.height != null) {
-      ;[masternode, registeredHeight, masternodeListHeight] = await Promise.all([
+      ;[masternode, registeredHeight, masternodeListHeight, registeredAt] = await Promise.all([
         chain.getMasternode(finalTx.txid),
         chain.getRegisteredHeight(finalTx.txid),
-        chain.getMasternodeListHeight()
+        chain.getMasternodeListHeight(),
+        chain.getBlockTime(regTx.height)
       ])
     }
   } else if (onchain?.ok === true) {
@@ -686,6 +690,7 @@ export async function fetchPoolState (poolId: string, preloaded?: Pool | null, p
     regTx,
     masternode,
     registeredHeight,
+    registeredAt,
     status,
     dissolutionTxid,
     // Kept for ERROR as well: the action panel explains a blocked registration at the broadcast stage,

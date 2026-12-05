@@ -297,6 +297,9 @@ const chain: ChainSource = {
   async getBestBlockHeight () {
     return currentHeight()
   },
+  async getBlockTime (height) {
+    return state.createdAt + (height - state.baseHeight) * BLOCK_TIME_SECONDS * 1000
+  },
   async getTransaction (txid) {
     await latency()
     settleMempool()
