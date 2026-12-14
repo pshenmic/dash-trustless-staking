@@ -41,16 +41,25 @@ export function decodeServer (doc: RawDocument): HostingServer | null {
   }
 }
 
-/** Reads pshenmic.dev's hosting contract: the singleton terms and the AVAILABLE servers */
+/**
+ * The statuses a creator may still pick: ready, or a server being set up whose key is already allocated.
+ * RUNNING backs an existing masternode, so its key belongs to that node.
+ */
+const OFFERED_STATUSES = ['AVAILABLE', 'PROVISIONING'] as const
+
+/** Reads pshenmic.dev's hosting contract: the singleton terms and the servers still open to a new pool */
 export function createLiveHosting (sdk: DashPlatformSDK): HostingSource {
   return {
     async getOptions (): Promise<HostingOptions> {
       // No hosting contract on this network: nothing to offer, and no query to fail
       if (!HOSTING_ENABLED) return { terms: null, servers: [] }
-      const [termDocs, serverDocs] = await Promise.all([
+      // One query per status, because the index is `status + $updatedAt` and an `in` needs it as the range
+      const [termDocs, ...serverPages] = await Promise.all([
         sdk.documents.query(HOSTING_CONTRACT_ID, 'terms', [['$ownerId', '==', HOSTING_OWNER_ID]] as never, undefined as never, PAGE) as unknown as RawDocument[],
-        sdk.documents.query(HOSTING_CONTRACT_ID, 'server', [['status', '==', 'AVAILABLE']] as never, undefined as never, PAGE) as unknown as RawDocument[]
+        ...OFFERED_STATUSES.map(async status =>
+          await sdk.documents.query(HOSTING_CONTRACT_ID, 'server', [['status', '==', status]] as never, undefined as never, PAGE) as unknown as RawDocument[])
       ])
+      const serverDocs = serverPages.flat()
       const terms = termDocs.map(decodeTerms).find((value): value is HostingTerms => value != null) ?? null
       const servers = serverDocs
         .map(decodeServer)
