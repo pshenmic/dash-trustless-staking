@@ -135,12 +135,20 @@ function validateAuthenticationKey (key: KeyFacts, appContractIds: string[]): vo
 export async function parsePrivateKey (text: string): Promise<PrivateKeyWASM> {
   const { PrivateKeyWASM } = await import('dash-platform-sdk/types')
   const value = text.trim()
+  // Hex names no network, so it can only be read as this build's
   if (/^[0-9a-f]{64}$/i.test(value)) return PrivateKeyWASM.fromHex(value, network)
+  let key: PrivateKeyWASM
   try {
-    return PrivateKeyWASM.fromWIF(value)
+    key = PrivateKeyWASM.fromWIF(value)
   } catch {
     throw new Error('Not a valid WIF or 64-character hex private key')
   }
+  // A WIF carries the network it was made for, and a key from the other one owns no identity here
+  const keyNetwork = key.getNetwork().toLowerCase()
+  if (keyNetwork !== network) {
+    throw new Error(`That is a ${keyNetwork} key, and this app is on ${network}. Use a key of your ${network} identity.`)
+  }
+  return key
 }
 
 /**

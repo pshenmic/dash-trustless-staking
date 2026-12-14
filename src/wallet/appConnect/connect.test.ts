@@ -179,3 +179,9 @@ describe('toConnectKey', () => {
     expect(toConnectKey({ ...readable(undefined), data: 'not hex' })).toBeNull()
   })
 })
+
+describe('refusal messages', () => {
+  it('names the app network when the wallet identity is not on it', () => {
+    expect(new WalletGrantRefused('identity-not-found').message).toMatch(/not on testnet/)
+  })
+})

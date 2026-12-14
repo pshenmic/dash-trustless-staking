@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { PrivateKeyWASM } from 'dash-platform-sdk/types'
 import { clearSession, currentSession, loadSession, saveSession, type AuthSession } from './authSession'
 
 function fakeStorage (): Storage {
@@ -33,6 +34,20 @@ describe('authSession', () => {
     expect(localStorage.getItem('dts:auth')).toBeNull()
     expect(loadSession()).toEqual(session)
     expect(currentSession()).toEqual(session)
+  })
+
+  test('resumes a session whose key belongs to this network', () => {
+    const wif = PrivateKeyWASM.fromHex('01'.repeat(32), 'testnet').WIF()
+    saveSession({ ...session, authKeyWif: wif })
+    expect(loadSession()).toMatchObject({ mode: 'privateKey', authKeyWif: wif })
+  })
+
+  test('drops a session whose key was made for the other network', () => {
+    const wif = PrivateKeyWASM.fromHex('01'.repeat(32), 'mainnet').WIF()
+    sessionStorage.setItem('dts:auth', JSON.stringify({ ...session, authKeyWif: wif }))
+    expect(loadSession()).toBeNull()
+    // The stale session is removed, so the login dialog starts clean
+    expect(sessionStorage.getItem('dts:auth')).toBeNull()
   })
 
   test('round-trips an extension session', () => {

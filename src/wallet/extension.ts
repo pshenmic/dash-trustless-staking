@@ -4,6 +4,8 @@
  * `window.dashPlatformSDK`. See dash-platform-extension/README.md.
  */
 
+import { network } from '../config'
+
 export interface WalletInfo {
   currentIdentity: string
   identities: string[]
@@ -39,6 +41,11 @@ interface RawWalletInfo {
 interface ExtensionSigner {
   connect: () => Promise<RawWalletInfo>
   signAndBroadcast: (stateTransition: unknown) => Promise<unknown>
+  /**
+   * The wallet's Core balance and the network the extension runs on. It is the only call that reports
+   * the network (getNetworkName is gone), so the login compares this against the build's network.
+   */
+  getCoreBalance?: () => Promise<{ balance: string, network: string }>
   /** Planned. Resolves with the plaintext, or rejects when the key can't open the data or the user declines. */
   decrypt?: (request: DecryptRequest) => Promise<Uint8Array>
 }
@@ -86,6 +93,30 @@ export function watchForExtension (onFound: (signer: ExtensionSigner) => void): 
   return stop
 }
 
+const NETWORK_CHECK_TIMEOUT_MS = 5_000
+
+/**
+ * The network the extension's wallet runs on. A missing method (an older extension) or a failed read is
+ * not a mismatch: the login must not fail because the balance could not be fetched.
+ */
+async function extensionNetwork (signer: ExtensionSigner): Promise<string | null> {
+  if (signer.getCoreBalance == null) return null
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const { network: reported } = await Promise.race([
+      signer.getCoreBalance(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('the extension did not report its network')), NETWORK_CHECK_TIMEOUT_MS)
+      })
+    ])
+    return reported
+  } catch {
+    return null
+  } finally {
+    if (timer != null) clearTimeout(timer)
+  }
+}
+
 export async function connectExtension (): Promise<WalletInfo> {
   const signer = getExtension()
   if (signer == null) throw new Error('Dash Platform Extension is not installed')
@@ -95,6 +126,11 @@ export async function connectExtension (): Promise<WalletInfo> {
   } catch (e) {
     // The extension rejects with plain strings, not Error objects
     throw e instanceof Error ? e : new Error(String(e))
+  }
+  // A wallet on another network holds identities this app can never read, so refuse before using one
+  const walletNetwork = await extensionNetwork(signer)
+  if (walletNetwork != null && walletNetwork !== network) {
+    throw new Error(`The extension’s wallet is on ${walletNetwork}, and this app is on ${network}. Switch the network in the extension and connect again.`)
   }
   const identities = (info.identities ?? []).map(i => typeof i === 'string' ? i : i.identifier)
   // Any identity in the wallet can sign; the extension asks which one when it approves a transaction

@@ -321,6 +321,8 @@ export class TooManyAnswers extends Error {
 }
 
 const REFUSED: Partial<Record<AppConnectRejectReason, string>> = {
+  // The identity is read over this app's network, so a wallet on the other one lands here
+  'identity-not-found': `This wallet's identity is not on ${network}. Check that the wallet is on ${network}, or that its identity has been created.`,
   'key-disabled': 'The key your wallet sent is already disabled.',
   'key-expired': 'The key your wallet sent expires within the hour.',
   'budget-exhausted': 'The key your wallet sent has no budget left.',

@@ -1,3 +1,6 @@
+import { base58 } from '@scure/base'
+import { network } from '../config'
+
 export type AuthSession =
   | {
     mode: 'privateKey'
@@ -17,6 +20,25 @@ export type AuthSession =
   | { mode: 'extension', identityId: string, identities?: string[] }
 
 const STORAGE_KEY = 'dts:auth'
+
+/** A WIF is base58 of version + 32 key bytes + the 0x01 marker + 4 checksum bytes */
+const WIF_BYTES = 38
+const WIF_VERSION = { mainnet: 0xcc, testnet: 0xef } as const
+
+/**
+ * False when a stored key was made for the other network — a session from before the deployment moved,
+ * which must not be resumed here. Anything that is not a well-formed WIF is left for the login path.
+ */
+function keyNamesThisNetwork (wif: string): boolean {
+  let bytes: Uint8Array
+  try {
+    bytes = base58.decode(wif)
+  } catch {
+    return true
+  }
+  if (bytes.length !== WIF_BYTES || bytes[33] !== 0x01) return true
+  return bytes[0] !== WIF_VERSION[network === 'mainnet' ? 'testnet' : 'mainnet']
+}
 
 let cache: AuthSession | null | undefined
 
@@ -68,6 +90,7 @@ function parse (raw: string | null): AuthSession | null {
         typeof value.authKeyId !== 'number' || typeof value.authKeyWif !== 'string' ||
         typeof value.authKeyExpiresAt !== 'number'
       ) return null
+      if (!keyNamesThisNetwork(value.authKeyWif)) return null
       return {
         mode: 'dashConnect',
         identityId: value.identityId,
@@ -78,6 +101,7 @@ function parse (raw: string | null): AuthSession | null {
     }
     if (value.mode !== 'privateKey') return null
     if (typeof value.authKeyId !== 'number' || typeof value.authKeyWif !== 'string') return null
+    if (!keyNamesThisNetwork(value.authKeyWif)) return null
     // A session written before the encryption key was dropped still parses: its extra fields are ignored
     return {
       mode: 'privateKey',

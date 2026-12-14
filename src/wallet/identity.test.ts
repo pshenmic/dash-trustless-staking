@@ -138,4 +138,9 @@ describe('parsePrivateKey', () => {
   test('rejects a malformed key', async () => {
     await expect(parsePrivateKey('not-a-key')).rejects.toThrow(/Not a valid WIF/)
   })
+
+  test('rejects a WIF made for the other network', async () => {
+    const mainnetWif = PrivateKeyWASM.fromHex('02'.repeat(32), 'mainnet').WIF()
+    await expect(parsePrivateKey(mainnetWif)).rejects.toThrow(/mainnet key, and this app is on testnet/)
+  })
 })
