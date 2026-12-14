@@ -1859,10 +1859,10 @@ dash-core-sdk@1.1.6:
     typescript "^5.9.2"
     ws "^8.18.3"
 
-dash-platform-sdk@1.7.0-dev.3:
-  version "1.7.0-dev.3"
-  resolved "https://registry.yarnpkg.com/dash-platform-sdk/-/dash-platform-sdk-1.7.0-dev.3.tgz#b3d2ef82882660ea5df104dfcd88f46606cf0b40"
-  integrity sha512-8t6fFdPJqEWANDDePdIf83PsLlmMaFLPfGXsaKsF13T286u1hWdouX3CmMJJ6/mNZwZ+4IQZABuOyhJ+EfOnBQ==
+dash-platform-sdk@1.7.0:
+  version "1.7.0"
+  resolved "https://registry.yarnpkg.com/dash-platform-sdk/-/dash-platform-sdk-1.7.0.tgz#a7ee3fc0d6419c77babad8b44709b916ad9164a8"
+  integrity sha512-WC/fODIaDAtbQ4by8IPCZzuQ2kxPtItQ74KMD66SyMRcNFV9wBonkqXGxN3lfNP1rryQnGAiZbnPfs+Emgknow==
   dependencies:
     "@bufbuild/protobuf" "^2.6.0"
     "@protobuf-ts/grpcweb-transport" "^2.11.1"
