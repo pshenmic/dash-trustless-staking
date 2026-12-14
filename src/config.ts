@@ -11,6 +11,13 @@ const DEFAULT_REGISTRATION_FEE: Duffs = 20_000 // 0.0002 DASH
 export const network: Network = import.meta.env?.VITE_NETWORK === 'mainnet' ? 'mainnet' : 'testnet'
 
 /**
+ * Browser settings are stored per network. A DAPI list saved while the app was on the other network must
+ * never drive this build: the SDK would read that network's proofs and then ask this one's explorer and
+ * quorum service for a quorum it has never heard of.
+ */
+export const settingsStorageKey = `dts:settings:${network}`
+
+/**
  * The current generation's contract on this network. Each network numbers its own generations from 1, so
  * this is one variable with one meaning on both: testnet's deployed contract, or mainnet's once it exists.
  */
@@ -28,7 +35,7 @@ export const contractDeploy: { owner: string, nonce: bigint } | null =
 /** Custom DAPI addresses from Settings, with a scheme added; empty means the SDK's default seeds */
 export function dapiEndpoints (): string[] {
   try {
-    const raw = localStorage.getItem('dts:settings')
+    const raw = localStorage.getItem(settingsStorageKey)
     const endpoints = (JSON.parse(raw ?? '{}') as { dapiEndpoints?: string[] }).dapiEndpoints ?? []
     return endpoints.map(url => url.startsWith('http') ? url : `https://${url}`)
   } catch {

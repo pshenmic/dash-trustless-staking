@@ -1,4 +1,4 @@
-import { defineConfig, type Plugin } from 'vite'
+import { defineConfig, type Plugin } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
@@ -48,5 +48,17 @@ function contentSecurityPolicy (): Plugin {
 // base: './' keeps asset URLs relative, so the built app runs from any static host or folder.
 export default defineConfig({
   base: './',
-  plugins: [react(), tailwindcss(), contentSecurityPolicy()]
+  plugins: [react(), tailwindcss(), contentSecurityPolicy()],
+  test: {
+    /*
+     * The unit fixtures are real testnet keys, addresses and contract ids, so the suite always compiles
+     * as the testnet build. Without this it inherits `.env`, which belongs to the deployment and is
+     * mainnet — the whole signing and hosting suite would fail on the committed defaults.
+     */
+    env: {
+      VITE_NETWORK: 'testnet',
+      VITE_CONTRACT_ID: 'BqjLq9CLn9MhbPdXmecXiBddHY4fugW9sXhfrNAGtbbr',
+      VITE_VOTING_ADDRESS: 'ygVtwBQx7MiHS84FtX8CFTqgFBf8z25B2b'
+    }
+  }
 })
