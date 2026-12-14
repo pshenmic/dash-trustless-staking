@@ -23,7 +23,8 @@ import { network as buildNetwork } from '../config'
 import { scriptHexToAddress } from '../lib/address'
 import { findSpends, type Spend } from '../lib/spent'
 import { earningsByAddress, type AddressEarnings } from '../lib/staker'
-import { backend } from './index'
+import { GENERATIONS } from '../contracts'
+import { backend, platformFor } from './index'
 import { outpointKey, type PlatformSource, type RegistrationTx } from './types'
 
 const { chain, tx: txBuilder } = backend
@@ -444,6 +445,30 @@ export async function fetchOperatorKeyUsage (operatorPubKey: string, excludePool
   }
 }
 
+/**
+ * Usage for many keys at once, for a provider's whole server list. The hosting service no longer marks a
+ * key reserved, so the app decides by reading the pools it already shows elsewhere: one read per
+ * generation instead of one Platform query per key, plus a local masternode-list lookup per key.
+ */
+export async function fetchOperatorKeyUsages (operatorPubKeys: string[]): Promise<Map<string, OperatorKeyUsage>> {
+  const wanted = new Set(operatorPubKeys.map(key => key.toLowerCase()))
+  if (wanted.size === 0) return new Map()
+
+  const pools = (await Promise.all(GENERATIONS.map(async generation => await platformFor(generation).listPools()))).flat()
+  const named = new Map<string, Pool[]>()
+  for (const pool of pools) {
+    const key = pool.operatorPubKey.toLowerCase()
+    if (!wanted.has(key)) continue
+    named.set(key, [...(named.get(key) ?? []), pool])
+  }
+
+  const entries = await Promise.all([...wanted].map(async key => [
+    key,
+    { masternode: await chain.getMasternodeByOperatorKey(key), otherPools: named.get(key) ?? [] }
+  ] as const))
+  return new Map(entries)
+}
+
 const ONCHAIN_OWNERS_TTL_MS = 5 * 60_000
 /** A failed probe is remembered briefly, so a pool page polling every few seconds does not hammer it */
 const ONCHAIN_OWNERS_FAILURE_TTL_MS = 30_000
@@ -677,10 +702,10 @@ export async function fetchPoolState (poolId: string, preloaded?: Pool | null, p
   const status = derivePoolStatus(statusInput)
   // The list has dropped the entry: the chain itself now says dissolved, so the local note is done
   if (status === 'DISSOLVED') clearDissolution(pool.id)
-  // Key conflicts only matter until the pool registers
-  const operatorKey = status === 'SIGNING'
-    ? await fetchOperatorKeyUsage(pool.operatorPubKey, pool.id, finalTx?.txid, platform)
-    : base.operatorKey
+  // A key outlives the pool's own registration: a newer pool naming the same key is a real conflict, and
+  // its page is not the only place that has to say so. The pool's own node is excluded by its proTxHash.
+  const ownProTxHash = finalTx?.txid ?? regTx?.txid ?? masternode?.proTxHash
+  const operatorKey = await fetchOperatorKeyUsage(pool.operatorPubKey, pool.id, ownProTxHash, platform)
   return {
     ...base,
     members,

@@ -6,6 +6,7 @@ import { explorerTransactionUrl } from '../../lib/explorer'
 import { useNetwork } from '../../lib/network'
 import { findProvider, operatorId } from '../../operators'
 import { cn, IdentifierValue, KeyValue, KeyValueList, Notice } from '../ui'
+import { OperatorKeyNotice } from './OperatorKeyNotice'
 
 const STEPS = ['Open', 'Locked', 'Signed', 'Registered'] as const
 
@@ -35,6 +36,11 @@ export function DetailsTab ({ state }: { state: PoolState }): ReactNode {
           </li>
         ))}
       </ol>
+
+      {/* Before a lock the action panel carries this; once the pool is registered the key is final, and
+          a newer pool naming the same key is the one that can never register. */}
+      {state.status !== 'NEW' && state.status !== 'SIGNING' && state.status !== 'DISSOLVED' &&
+        state.operatorKey.otherPools.length > 0 && <OperatorKeyNotice usage={state.operatorKey} />}
 
       {pool.service == null && state.masternode == null && state.status !== 'DISSOLVED' && (
         <Notice tone='info' title='No server address yet'>

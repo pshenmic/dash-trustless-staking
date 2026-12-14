@@ -1,51 +1,63 @@
-import { useQueries } from '@tanstack/react-query'
-import type { ReactNode } from 'react'
-import { fetchOperatorKeyUsage, type OperatorKeyUsage } from '../data/queries'
+import { useQuery } from '@tanstack/react-query'
+import { useEffect, type ReactNode } from 'react'
+import { fetchOperatorKeyUsages } from '../data/queries'
 import { formatBasisPoints } from '../lib/format'
+import { availableOperatorKeys } from '../lib/operatorKey'
 import { operatorId, type OperatorProvider } from '../operators'
 import { Flag, locationText } from './Flag'
-import { cn, Spinner } from './ui'
-
-type KeyStatus = 'available' | 'reserved' | 'in-use'
-
-const STATUS: Record<KeyStatus, { dot: string, label: (usage: OperatorKeyUsage) => string }> = {
-  available: { dot: 'bg-mint', label: () => 'Available' },
-  // Yellow is not a brand color; it was asked for explicitly to read as "taken, but not final"
-  reserved: { dot: 'bg-[#F7C325]', label: usage => `Reserved by ${usage.otherPools[0]?.name ?? 'another pool'}` },
-  'in-use': { dot: 'bg-red', label: () => 'In use by a masternode' }
-}
-
-function keyStatus (usage: OperatorKeyUsage): KeyStatus {
-  if (usage.masternode != null) return 'in-use'
-  if (usage.otherPools.length > 0) return 'reserved'
-  return 'available'
-}
+import { cn, Notice, Spinner } from './ui'
 
 /**
- * A third-party operator's keys, each checked against the masternode list and the pool operatorPubKey
- * index. Only free keys can be picked: one key backs one masternode.
- *   green   available
- *   yellow  used by another pool that hasn't registered yet (only one of them can)
- *   red     held by a masternode
+ * A third-party operator's keys. The hosting service does not mark a key reserved, so the app decides:
+ * a key any pool already named is dropped from the list, because only one of them can ever register a
+ * masternode with it, and a key a masternode already holds is dropped for the same reason, fatally.
+ *
+ * Usage is read once for the whole list — one pools read per generation plus a masternode-list lookup —
+ * rather than one Platform query per key.
  */
 export function OperatorKeyPicker ({ provider, value, onChange }: {
   provider: OperatorProvider
   value: string
   onChange: (operatorPubKey: string) => void
 }): ReactNode {
-  const usages = useQueries({
-    queries: provider.keys.map(key => ({
-      queryKey: ['operator-key', key.pubKey.toLowerCase()],
-      queryFn: async () => await fetchOperatorKeyUsage(key.pubKey.toLowerCase())
-    }))
+  const pubKeys = provider.keys.map(key => key.pubKey.toLowerCase())
+  const { data: usages, isPending } = useQuery({
+    queryKey: ['operator-key-usages', provider.id, [...pubKeys].sort().join(',')],
+    queryFn: async () => await fetchOperatorKeyUsages(pubKeys)
   })
+  const keys = availableOperatorKeys(provider.keys, usages)
+
+  // A key that stopped being offered must not stay selected in the form behind the list
+  useEffect(() => {
+    if (value === '' || usages == null) return
+    const stillFree = availableOperatorKeys(provider.keys, usages).some(key => key.pubKey.toLowerCase() === value)
+    if (!stillFree) onChange('')
+  }, [value, usages, provider.id, pubKeys.join(',')])
+
+  // Nothing to offer is a hosting problem, not a dedupe result: the create form explains that one
+  if (provider.keys.length === 0) return null
+
+  if (isPending) {
+    return (
+      <div className='flex items-center gap-2 py-2 text-small text-muted'>
+        <Spinner className='size-3 border' />
+        Checking which keys are still free…
+      </div>
+    )
+  }
+
+  if (keys.length === 0) {
+    return (
+      <Notice tone='warning' title='No free keys left'>
+        Every key {provider.name} offers is already named by a pool. Generate your own operator key with a node
+        you run, or wait for one of those pools to release its key.
+      </Notice>
+    )
+  }
 
   return (
     <div role='radiogroup' aria-label={`${provider.name} operator keys`} className='flex flex-col gap-2'>
-      {provider.keys.map((key, i) => {
-        const usage = usages[i].data
-        const status = usage == null ? null : keyStatus(usage)
-        const free = status === 'available'
+      {keys.map(key => {
         const selected = value === key.pubKey.toLowerCase()
         return (
           <button
@@ -53,13 +65,10 @@ export function OperatorKeyPicker ({ provider, value, onChange }: {
             type='button'
             role='radio'
             aria-checked={selected}
-            disabled={!free}
             onClick={() => onChange(key.pubKey.toLowerCase())}
             className={cn(
               'flex items-center gap-3 rounded-2xl border px-4 py-3 text-left transition-colors',
-              selected ? 'border-brand bg-brand-soft' : 'border-line/70',
-              free ? 'hover:border-brand/60' : 'cursor-not-allowed',
-              status != null && !free && 'bg-surface-2/60'
+              selected ? 'border-brand bg-brand-soft' : 'border-line/70 hover:border-brand/60'
             )}
           >
             <span className={cn('flex size-4 shrink-0 items-center justify-center rounded-full border-2', selected ? 'border-brand' : 'border-line')}>
@@ -67,14 +76,7 @@ export function OperatorKeyPicker ({ provider, value, onChange }: {
             </span>
 
             <span className='flex w-24 shrink-0 items-center gap-2'>
-              {status == null
-                ? <Spinner className='size-2.5 border' />
-                : (
-                  <span className={cn('size-2.5 shrink-0 rounded-full', STATUS[status].dot)} title={usage == null ? undefined : STATUS[status].label(usage)}>
-                    <span className='sr-only'>{usage == null ? '' : STATUS[status].label(usage)}</span>
-                  </span>
-                  )}
-              <span className={cn('font-mono font-semibold', !free && status != null && 'text-muted')}>{operatorId(key.pubKey)}</span>
+              <span className='font-mono font-semibold'>{operatorId(key.pubKey)}</span>
             </span>
 
             <span className='w-16 shrink-0 text-small'>
@@ -85,10 +87,6 @@ export function OperatorKeyPicker ({ provider, value, onChange }: {
             <span className='flex min-w-0 flex-1 items-center gap-2 text-small'>
               <Flag country={key.country} />
               <span className='truncate'>{locationText(key.country, key.city)}</span>
-            </span>
-
-            <span className='hidden shrink-0 text-tag text-muted sm:block'>
-              {usage == null || status == null ? '' : STATUS[status].label(usage)}
             </span>
           </button>
         )
