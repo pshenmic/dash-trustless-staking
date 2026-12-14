@@ -7,8 +7,8 @@ const terms = {
   url: 'https://pshenmic.dev/hosting'
 }
 
-const fsn = { name: 'fsn-1', region: 'eu-central', operatorPubKey: 'ab'.repeat(48) }
-const ams = { name: 'ams-2', region: 'eu-west', operatorPubKey: 'cd'.repeat(48) }
+const fsn = { name: 'fsn-1', region: 'eu-central', operatorPubKey: 'ab'.repeat(48), status: 'AVAILABLE' as const }
+const ams = { name: 'ams-2', region: 'eu-west', operatorPubKey: 'cd'.repeat(48), status: 'AVAILABLE' as const }
 
 describe('buildHostingProvider', () => {
   test('maps the terms and available servers into operator keys', () => {
@@ -23,7 +23,8 @@ describe('buildHostingProvider', () => {
       pubKey: ams.operatorPubKey,
       city: 'ams-2 · eu-west',
       operatorReward: 500,
-      votingAddress: HOSTING_VOTING_ADDRESS
+      votingAddress: HOSTING_VOTING_ADDRESS,
+      serverStatus: 'AVAILABLE'
     })
     expect(provider.keys[1]?.city).toBe('fsn-1 · eu-central')
   })
@@ -62,7 +63,12 @@ describe('buildHostingProvider', () => {
   })
 
   test('names a server without a region by its name alone', () => {
-    const bare = { name: 'us-1', region: '', operatorPubKey: 'ef'.repeat(48) }
+    const bare = { name: 'us-1', region: '', operatorPubKey: 'ef'.repeat(48), status: 'PROVISIONING' as const }
     expect(buildHostingProvider(terms, [bare]).keys[0]?.city).toBe('us-1')
+  })
+
+  test('offers a server still being provisioned, and says so', () => {
+    const booting = { name: 'us-1', region: '', operatorPubKey: 'ef'.repeat(48), status: 'PROVISIONING' as const }
+    expect(buildHostingProvider(terms, [booting]).keys[0]?.serverStatus).toBe('PROVISIONING')
   })
 })

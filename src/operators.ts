@@ -18,6 +18,8 @@ export interface OperatorKey {
   operatorReward: number
   /** Voting address (P2PKH) the operator votes with for this key's masternode. Pools using the key must use it. */
   votingAddress: string
+  /** A hosted key whose server is still being set up; absent for a ready server or a manual key */
+  serverStatus?: 'AVAILABLE' | 'PROVISIONING'
 }
 
 export interface OperatorProvider {

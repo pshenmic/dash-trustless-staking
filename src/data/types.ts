@@ -168,11 +168,15 @@ export interface HostingTerms {
   url: string
 }
 
+/** What a server row may say for a server a creator can still pick: ready, or still being set up */
+export type HostingServerStatus = 'AVAILABLE' | 'PROVISIONING'
+
 export interface HostingServer {
   name: string
   region: string
   /** BLS operator public key, 96 hex characters */
   operatorPubKey: string
+  status: HostingServerStatus
 }
 
 export interface HostingOptions {

@@ -55,8 +55,11 @@ export function OperatorKeyPicker ({ provider, value, onChange }: {
     )
   }
 
+  const provisioning = keys.some(key => key.serverStatus === 'PROVISIONING')
+
   return (
-    <div role='radiogroup' aria-label={`${provider.name} operator keys`} className='flex flex-col gap-2'>
+    <div className='flex flex-col gap-2'>
+      <div role='radiogroup' aria-label={`${provider.name} operator keys`} className='flex flex-col gap-2'>
       {keys.map(key => {
         const selected = value === key.pubKey.toLowerCase()
         return (
@@ -88,9 +91,21 @@ export function OperatorKeyPicker ({ provider, value, onChange }: {
               <Flag country={key.country} />
               <span className='truncate'>{locationText(key.country, key.city)}</span>
             </span>
+
+            {key.serverStatus === 'PROVISIONING' && (
+              <span className='shrink-0 text-tag text-muted'>Provisioning</span>
+            )}
           </button>
         )
-      })}
+        })}
+      </div>
+
+      {provisioning && (
+        <p className='text-tag text-muted'>
+          A provisioning server is still being set up. The pool can register before the node is up — {provider.name}
+          {' '}sets its address once the server is ready.
+        </p>
+      )}
     </div>
   )
 }

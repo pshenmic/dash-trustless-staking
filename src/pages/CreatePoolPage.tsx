@@ -350,7 +350,7 @@ export function CreatePoolPage (): ReactNode {
                     </Field>
                   )}
                   {backend.mode === 'live' && !hosting.isLoading && !hosting.isError && hosting.data?.terms != null && provider.keys.length === 0 && (
-                    <Notice tone='info'>No pshenmic.dev servers are available right now.</Notice>
+                    <Notice tone='info'>No pshenmic.dev servers are listed right now.</Notice>
                   )}
                   <Notice tone='info'>
                     {provider.name} runs this node and holds its operator and voting keys. The chosen key sets the

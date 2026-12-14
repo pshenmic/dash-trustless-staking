@@ -67,7 +67,8 @@ export function buildHostingProvider (terms: HostingTerms | null, servers: Hosti
           pubKey: server.operatorPubKey.toLowerCase(),
           city: server.region === '' ? server.name : `${server.name} · ${server.region}`,
           operatorReward: terms.operatorRewardMin,
-          votingAddress: HOSTING_VOTING_ADDRESS
+          votingAddress: HOSTING_VOTING_ADDRESS,
+          serverStatus: server.status
         }))
 
   return {
