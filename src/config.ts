@@ -1,17 +1,29 @@
 import { parseDash } from './lib/format'
-import type { Duffs } from './lib/types'
+import type { Duffs, Network } from './lib/types'
 
 const DEFAULT_REGISTRATION_FEE: Duffs = 20_000 // 0.0002 DASH
 
+/**
+ * The network this build talks to. One build per network: the deployed app sets VITE_NETWORK=mainnet,
+ * and every SDK instance, address helper and explorer link follows this value. There is no runtime
+ * switch — Settings' network chip only moves the mock backend.
+ */
+export const network: Network = import.meta.env?.VITE_NETWORK === 'mainnet' ? 'mainnet' : 'testnet'
+
+/**
+ * The current generation's contract on this network. Each network numbers its own generations from 1, so
+ * this is one variable with one meaning on both: testnet's deployed contract, or mainnet's once it exists.
+ */
 export const contractId = import.meta.env?.VITE_CONTRACT_ID ?? ''
 
 /**
- * Owner identity and creation nonce of the current writable pool contract (generation 2, deployed
- * 2026-11-24). The contract id is derived from these two, so the client builds it from the generation's
- * schema instead of fetching it from DAPI. Generation 1 was created at nonce 1.
+ * Owner identity and creation nonce of the current pool contract, per network. The contract id is derived
+ * from these two, so the client rebuilds it from the schema instead of fetching it from DAPI; a contract
+ * created at another nonce (or a later testnet redeploy) simply fails that comparison and is fetched once.
+ * Null until the contract is deployed on that network.
  */
-export const contractOwner = '9m1QYXVRyUpg99PyVD6DcdffuMhsJfgwLDxTeAg6PxDj'
-export const contractNonce = 9n
+export const contractDeploy: { owner: string, nonce: bigint } | null =
+  network === 'mainnet' ? null : { owner: '9m1QYXVRyUpg99PyVD6DcdffuMhsJfgwLDxTeAg6PxDj', nonce: 9n }
 
 /** Custom DAPI addresses from Settings, with a scheme added; empty means the SDK's default seeds */
 export function dapiEndpoints (): string[] {

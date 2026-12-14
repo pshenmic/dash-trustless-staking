@@ -1,4 +1,5 @@
 import { ExtraPayload, Transaction } from 'dash-core-sdk'
+import { network } from '../config'
 import { addressToKeyId, addressToScript } from './address.js'
 import { toHex } from './bytes.js'
 import { verifyCompact } from './compactSignature.js'
@@ -86,7 +87,7 @@ export function verifyDissolution (ctx: DissolutionContext, signedHex: string, e
     payload.sigs.forEach((signature, index) => {
       const shareIndex = sigCount === 1 ? payload.actorIndex : index
       const owner = ctx.members[shareIndex]?.ownerAddress
-      if (owner == null || !verifyCompact(digest, signature, toHex(addressToKeyId(owner, 'testnet')))) {
+      if (owner == null || !verifyCompact(digest, signature, toHex(addressToKeyId(owner, network)))) {
         findings.push(`Signature ${index + 1} was not made by the share ${shareIndex + 1} owner key`)
       }
     })
@@ -127,7 +128,7 @@ export function verifyDissolution (ctx: DissolutionContext, signedHex: string, e
     nonActors.forEach((memberIndex, outIndex) => {
       const member = ctx.members[memberIndex]
       const output = tx.outputs[outIndex]
-      if (output.script.hex() !== toHex(addressToScript(member.refundAddress, 'testnet'))) {
+      if (output.script.hex() !== toHex(addressToScript(member.refundAddress, network))) {
         findings.push(`Output ${outIndex + 1} does not pay share ${memberIndex + 1}'s refund address`)
         return
       }
@@ -146,7 +147,7 @@ export function verifyDissolution (ctx: DissolutionContext, signedHex: string, e
     const actorMinimum = actor.amount - (unanimous ? 0 : ctx.earlyPenalty) - feeShare
     const actorOutput = tx.outputs.length === nonActors.length + 1 ? tx.outputs[tx.outputs.length - 1] : null
     if (actorOutput != null) {
-      if (actorOutput.script.hex() !== toHex(addressToScript(actor.refundAddress, 'testnet'))) {
+      if (actorOutput.script.hex() !== toHex(addressToScript(actor.refundAddress, network))) {
         findings.push('The last output does not pay the exiting share’s refund address')
       } else if (Number(actorOutput.satoshis) === 0) {
         findings.push('The exiting share’s output is zero; omit the output instead')

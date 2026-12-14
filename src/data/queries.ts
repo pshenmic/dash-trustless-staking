@@ -19,6 +19,7 @@ import {
 } from '../lib/governanceStats'
 import { HOSTING_VOTING_ADDRESS } from '../hosting'
 import { dashscanHost, fetchAddressTransactions, fetchMasternodeOwnerRows } from './dashscan'
+import { network as buildNetwork } from '../config'
 import { scriptHexToAddress } from '../lib/address'
 import { findSpends, type Spend } from '../lib/spent'
 import { earningsByAddress, type AddressEarnings } from '../lib/staker'
@@ -32,7 +33,7 @@ const { chain, tx: txBuilder } = backend
  * addresses, so they are applied to live data only — the mock backend seeds placeholders like `yRefund1`.
  */
 function joinIsValid (join: Join, pool: Pool): boolean {
-  return joinProblems(join, pool, backend.mode === 'live' ? 'testnet' : undefined).length === 0
+  return joinProblems(join, pool, backend.mode === 'live' ? buildNetwork : undefined).length === 0
 }
 
 export interface PoolSummary {
@@ -137,7 +138,7 @@ async function withRunning (summaries: PoolSummary[]): Promise<PoolSummary[]> {
   const locked = summaries.filter(summary => summary.lock != null)
   if (locked.length === 0 || backend.mode !== 'live') return summaries
 
-  const rows = await fetchMasternodeOwnerRows(dashscanHost('testnet'))
+  const rows = await fetchMasternodeOwnerRows(dashscanHost(buildNetwork))
   if (rows == null) {
     // The index failed. Keep what was already established instead of calling the node gone.
     return summaries.map(summary =>
@@ -299,7 +300,7 @@ export interface PoolSentiment {
 }
 
 /** Network-wide governance dashboard stats over hosted pools that can actually vote (Platform-only, plus chain state) */
-export async function fetchGovernanceStats (network: Network = 'testnet', platform: PlatformSource = backend.platform): Promise<GovernanceStats> {
+export async function fetchGovernanceStats (network: Network = buildNetwork, platform: PlatformSource = backend.platform): Promise<GovernanceStats> {
   const [votes, allPools, height] = await Promise.all([
     platform.listAllVotes(),
     platform.listPools(),
@@ -486,8 +487,8 @@ export async function fetchOnchainShareOwners (): Promise<OnchainOwnersResult> {
   }
   listMissingSince = null
 
-  // Live is testnet-only today (createTestnetBackend), as in the chain layer
-  const rows = await fetchMasternodeOwnerRows(dashscanHost('testnet'))
+  // Live reads the build's network, as the chain layer does
+  const rows = await fetchMasternodeOwnerRows(dashscanHost(buildNetwork))
   if (rows == null) return remember({ ok: false, reason: 'index' }, ONCHAIN_OWNERS_FAILURE_TTL_MS)
 
   const resolved = await Promise.all(rows.map(async row => ({ row, masternode: await chain.getMasternode(row.proTxHash) })))
@@ -529,8 +530,8 @@ export async function fetchPoolState (poolId: string, preloaded?: Pool | null, p
   const lock = releasedLock == null ? newestLock : null
   // The contract cannot bound these, so the terms are re-checked on every read — live only: a mock pool
   // is seeded by this app and carries placeholder keys, while these rules exist to distrust someone
-  // else's document. Live is testnet-only today (createTestnetBackend).
-  const termProblems = backend.mode === 'live' ? poolTermProblems(pool, 'testnet') : []
+  // else's document. Live reads the build's network.
+  const termProblems = backend.mode === 'live' ? poolTermProblems(pool, buildNetwork) : []
 
   const base: PoolState = {
     pool, joins, allJoins: validJoins, lock, locks: poolLocks(pool, locks), releasedLock, releases: ownerReleases, members: [], feeFunding: null, lockProblems: termProblems, registration: null, finalTx: null,
@@ -732,14 +733,14 @@ async function spentFromPrevouts (prevouts: Map<string, Prevout | null>): Promis
   const byAddress = new Map<string, Outpoint[]>()
   for (const [key, prevout] of prevouts) {
     if (prevout == null) continue
-    const address = scriptHexToAddress(prevout.script, 'testnet')
+    const address = scriptHexToAddress(prevout.script, buildNetwork)
     if (address == null) continue
     const [txid, vout] = key.split(':')
     byAddress.set(address, [...(byAddress.get(address) ?? []), { txid, vout: Number(vout) }])
   }
   if (byAddress.size === 0) return new Map()
 
-  const host = dashscanHost('testnet')
+  const host = dashscanHost(buildNetwork)
   try {
     const results = await Promise.all([...byAddress].map(async ([address, outpoints]) =>
       findSpends(await fetchAddressTransactions(host, address, 0, 4), outpoints)))
@@ -776,7 +777,7 @@ export async function fetchPoolEarnings (
   }
 
   try {
-    const host = dashscanHost('testnet')
+    const host = dashscanHost(buildNetwork)
     const entries = await Promise.all([...payees].map(async ([address, sinceHeight]) =>
       [address, await fetchAddressTransactions(host, address, sinceHeight)] as const))
     const shares = joins.map(join => ({

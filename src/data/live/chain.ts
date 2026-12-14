@@ -1,5 +1,6 @@
 import { BlockHeader, DashCoreSDK } from 'dash-core-sdk'
 import { decode } from 'cbor2'
+import { network } from '../../config'
 import { fromHex, toHex } from '../../lib/bytes'
 import { parseMnListDiff, SimplifiedMNList, type MnListEntry } from '../../lib/mnlist'
 import { parseOutputs } from '../../lib/transaction'
@@ -55,7 +56,7 @@ function toMasternode (entry: MnListEntry | null): { proTxHash: string, isValid:
  * the masternode list is the chainlocked `protx diff` stream, CBOR-encoded, merged as diffs arrive.
  */
 export function createLiveChain (dapiUrls: string[] = []): ChainSource {
-  const sdk = new DashCoreSDK(dapiUrls.length > 0 ? { network: 'testnet', dapiUrl: dapiUrls[0] } : { network: 'testnet' })
+  const sdk = new DashCoreSDK(dapiUrls.length > 0 ? { network, dapiUrl: dapiUrls[0] } : { network })
   const masternodes = new SimplifiedMNList()
   let subscribed = false
 

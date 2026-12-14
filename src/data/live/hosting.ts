@@ -1,6 +1,6 @@
 import type { DashPlatformSDK } from 'dash-platform-sdk'
 import { toHex } from '../../lib/bytes'
-import { HOSTING_CONTRACT_ID, HOSTING_OWNER_ID } from '../../hosting'
+import { HOSTING_CONTRACT_ID, HOSTING_ENABLED, HOSTING_OWNER_ID } from '../../hosting'
 import type { HostingOptions, HostingServer, HostingSource, HostingTerms } from '../types'
 
 const PAGE = 100
@@ -35,6 +35,8 @@ function decodeServer (doc: RawDocument): HostingServer | null {
 export function createLiveHosting (sdk: DashPlatformSDK): HostingSource {
   return {
     async getOptions (): Promise<HostingOptions> {
+      // No hosting contract on this network: nothing to offer, and no query to fail
+      if (!HOSTING_ENABLED) return { terms: null, servers: [] }
       const [termDocs, serverDocs] = await Promise.all([
         sdk.documents.query(HOSTING_CONTRACT_ID, 'terms', [['$ownerId', '==', HOSTING_OWNER_ID]] as never, undefined as never, PAGE) as unknown as RawDocument[],
         sdk.documents.query(HOSTING_CONTRACT_ID, 'server', [['status', '==', 'AVAILABLE']] as never, undefined as never, PAGE) as unknown as RawDocument[]

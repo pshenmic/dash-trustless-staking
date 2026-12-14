@@ -21,7 +21,8 @@ against the network.
 - **Leave any time.** Any member can dissolve the pool alone, paying the early-exit penalty only inside
   the early period the pool declares up front.
 
-Today the live build targets **Dash Platform testnet**.
+One build serves one network: the deployed app targets **Dash Platform mainnet**, and a build with
+`VITE_NETWORK=testnet` (the repo default) targets testnet.
 
 ## Contents
 
@@ -194,13 +195,15 @@ wallet-extension popup.
 
 | Variable | Meaning |
 |---|---|
-| `VITE_CONTRACT_ID` | The staking data contract on testnet. Default `5BrN2ssGNNAZPgA1wu8TCpdZr5Fb8BrQXpaHUVWJSr3z`. |
+| `VITE_NETWORK` | `testnet` (the repo default) or `mainnet`. It decides the DAPI seeds, every address helper, the per-network contract ids, the explorer links and the Wallet Connect scheme. |
+| `VITE_CONTRACT_ID` | The current generation's staking contract on that network: testnet's deployed contract, or mainnet's once it exists. Each network numbers its own generations from 1, so the variable has one meaning on both. |
 | `VITE_REGISTRATION_FEE` | Registration fee in DASH, written into every new pool. Default `0.0002`. Pools keep their own value, so changing it only affects pools created afterwards. |
-| `VITE_BACKEND` | `testnet` (real documents) or `mock` (in-browser sandbox). Settings can override it per browser. |
+| `VITE_BACKEND` | `live` (real documents) or `mock` (in-browser sandbox). Settings can override it per browser. |
 
 `.env.local` (git-ignored) is only needed for the testnet scripts:
 
 ```bash
+PLATFORM_NETWORK=mainnet                 # omit for testnet
 PLATFORM_IDENTITY_ID=<identity id>
 PLATFORM_IDENTITY_PRIVATE_KEY=<WIF of one of its keys>
 ```
@@ -226,7 +229,7 @@ Against the real network, with `.env.local` filled in:
 yarn identity        # balance and keys of the test identity (read-only)
 yarn test:contract   # creates a document of every type, then checks the contract's rules, indices and the app's queries
 yarn test:live       # creates a pool and a join through the app's live data layer and reads them back
-yarn deploy:contract # deploys schema.json as a NEW contract (about 0.42 DASH)
+yarn deploy:contract # deploys generation-1.json as a NEW contract (about 0.42 DASH)
 ```
 
 Contract maintenance and helpers:
@@ -238,8 +241,9 @@ node scripts/derive-core-addresses.mjs --mnemonic-file phrase.txt --out addresse
 node scripts/capture-mnlist.mjs           # dump the chainlocked masternode list for offline checks
 ```
 
-A contract update needs an AUTHENTICATION/CRITICAL key and the contract nonce + 1; `schema.json` is the
-source of truth and the contract must stay **not read-only** so document types can be added later.
+A contract update needs an AUTHENTICATION/CRITICAL key and the contract nonce + 1;
+`src/data/generations/generation-1.json` is the source of truth and the contract must stay **not
+read-only** so document types can be added later.
 
 ### Testing by hand
 
@@ -255,13 +259,13 @@ UI with simulated signatures when you want to try it without spending anything.
 src/
   lib/          pure logic: consensus constants, rules, money math, status derivation, digests,
                 transaction assembly, dissolution checks
-  data/         source interfaces and view models; live/ (Platform + DAPI + SDK) and mock/ (sandbox)
+  data/         source interfaces and view models; live/ (Platform + DAPI + SDK), mock/ (sandbox) and
+                generations/ (one schema file per contract generation)
   wallet/       login session, identity lookup, Platform signing
   hooks/        TanStack Query hooks
   components/   shared UI; pool/ holds the pool page parts
   pages/        routes
 scripts/        testnet helpers: contract deploy/update, identity, contract and live-data tests
-schema.json     the data contract
 DESIGN.md       the protocol, the contract and the transaction, in full
 ```
 
@@ -284,11 +288,11 @@ spacing from the Dash Brand Guidelines 2026 (`src/index.css`).
 
 - [`DESIGN.md`](DESIGN.md) — the v24 protocol background, the data contract, the consent and
   dissolution digests, the full flow and the trust model.
-- [`schema.json`](schema.json) — the deployed data contract.
+- [`src/data/generations/generation-1.json`](src/data/generations/generation-1.json) — the deployed data contract, one file per generation.
 - The in-app **Guide** page (`#/guide`) — the same material written for members, with the FAQ and
   glossary.
-- Contract on the Platform Explorer:
-  [5BrN2ss…Sr3z](https://platform-explorer.com/dataContract/5BrN2ssGNNAZPgA1wu8TCpdZr5Fb8BrQXpaHUVWJSr3z?network=testnet)
+- Contract on the Platform Explorer (testnet, generation 1):
+  [BqjLq9…Gtbbr](https://platform-explorer.com/dataContract/BqjLq9CLn9MhbPdXmecXiBddHY4fugW9sXhfrNAGtbbr?network=testnet)
 
 ## License
 

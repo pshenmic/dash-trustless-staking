@@ -1,8 +1,8 @@
 // Updates the existing pool data contract in place, owned by the identity in .env.local.
 // Usage: node scripts/update-contract.mjs [--broadcast] [--schema path] [contractId]
 //
-// The schema comes from ../schema.json unless --schema points at another file (generation 2 lives in
-// src/data/schemas/generation-2.json). The contract keeps its id and owner; only the version
+// The schema comes from ../src/data/generations/generation-1.json unless --schema points at another
+// generation's file. The contract keeps its id and owner; only the version
 // increases. Without --broadcast it fetches and builds the update transition, prints the result and
 // exits before signing or sending anything.
 //
@@ -24,7 +24,7 @@ const broadcast = args.includes('--broadcast')
 const schemaFlag = args.indexOf('--schema')
 const schemaArg = schemaFlag >= 0 ? args[schemaFlag + 1] : args.find(arg => arg.startsWith('--schema='))?.slice('--schema='.length)
 const consumed = new Set(schemaFlag >= 0 ? [schemaFlag, schemaFlag + 1] : [])
-const schemaPath = schemaArg ?? '../schema.json'
+const schemaPath = schemaArg ?? '../src/data/generations/generation-1.json'
 const schema = JSON.parse(readFileSync(fileURLToPath(new URL(schemaPath, import.meta.url)), 'utf8'))
 const contractId = args.find((arg, i) => !consumed.has(i) && !arg.startsWith('-')) ?? env.VITE_CONTRACT_ID
 if (contractId == null || contractId === '') throw new Error('Pass the contract id or set VITE_CONTRACT_ID in .env')

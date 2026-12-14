@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { defaultGeneration } from '../contracts'
 import { useUsername } from '../hooks/data'
 import { pluralize } from '../lib/format'
+import { useNetwork } from '../lib/network'
 import {
   APP_CONNECT_MIN_PROTOCOL,
   PollTrigger,
@@ -45,6 +46,7 @@ function secondsLeft (expiresAt: number, now: number): number {
  */
 export function LoginDialog (): ReactNode {
   const { loginOpen, closeLogin, loginWithPrivateKey, loginWithDashConnect, loginWithExtension } = useWallet()
+  const { network } = useNetwork()
   const { notify } = useToast()
   const [authenticationKey, setAuthenticationKey] = useState('')
   const [showPrivate, setShowPrivate] = useState(false)
@@ -258,7 +260,7 @@ export function LoginDialog (): ReactNode {
                 </Field>
 
                 <p className='text-tag text-muted'>
-                  Signs your actions on testnet. Kept for this browser session only.
+                  Signs your actions on Dash Platform {network}. Kept for this browser session only.
                 </p>
 
                 <Button

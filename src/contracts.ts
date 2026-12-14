@@ -1,6 +1,5 @@
-import schemaV1 from '../schema.json'
-import schemaV2 from './data/schemas/generation-2.json'
-import { contractId } from './config'
+import generationOne from './data/generations/generation-1.json'
+import { contractId, network } from './config'
 import type { ContractSource } from './data/types'
 
 /*
@@ -8,6 +7,13 @@ import type { ContractSource } from './data/types'
  * generation forever and document ids are globally unique, so routes and local bookkeeping can address
  * them without ambiguity. Declared here — not in generations.tsx — so the data layer can read the list
  * without importing React pages.
+ *
+ * Generations are per network: each network numbers its own contracts from 1, so a slug means nothing
+ * across networks — testnet's `v1` and mainnet's `v1` are different contracts, and only the build's
+ * VITE_NETWORK decides which list the app reads. Testnet is redeployed whenever a feature needs a new
+ * contract; mainnet only when a new contract ships, and its generation list starts again at 1 with a
+ * fresh schema version. The list, the routing, the per-generation platform sources and the capability
+ * flags all stay as they are — this reset only emptied the lists down to one entry each.
  */
 export interface ContractRef extends ContractSource {
   label: string
@@ -35,40 +41,53 @@ export interface ContractRef extends ContractSource {
   release: boolean
 }
 
-/** Oldest first. The default generation is the last entry that accepts writes. */
-export const GENERATIONS: ContractRef[] = [
+/**
+ * The schema the current generation of each network is deployed with. Schemas live with their generation
+ * under src/data/generations/, so a later generation adds `generation-2.json` and points its `schema` at
+ * it; the read-side machinery (`schemaHasDocument`, `poolSupports`, `lockSupportsEntries`) already works
+ * per generation.
+ */
+const currentSchema = generationOne as Record<string, unknown>
+
+/**
+ * Testnet: one generation, redeployed for each new feature, so its first entry takes new pools and
+ * joins like any latest generation.
+ */
+const TESTNET_GENERATIONS: ContractRef[] = [
   {
     slug: 'v1',
     label: 'Version 1',
     contractId,
-    schema: schemaV1 as Record<string, unknown>,
-    deployedVersion: 3,
-    // Existing pools stay readable, completable and dissolvable; new pools and joins are generation 2
-    canWrite: false,
-    archivedPool: false,
-    entryFee: false,
-    relock: false,
-    release: false
-  },
-  {
-    slug: 'v2',
-    label: 'Version 2',
-    // Deployed 2026-11-24 with lock.entries; it supersedes 9ZAM86ny…, whose documents stay on chain
-    contractId: 'BqjLq9CLn9MhbPdXmecXiBddHY4fugW9sXhfrNAGtbbr',
-    schema: schemaV2 as Record<string, unknown>,
+    schema: currentSchema,
+    // The testnet contract carries the release type, added 2026-12-01
     deployedVersion: 4,
-    // One member may publish a newer join; the contract no longer enforces uniqueness
     canWrite: true,
-    // The deployed contract carries poolMeta.archived from the start
     archivedPool: true,
-    // Version 2 (2026-11-28) adds pool.entryFee / pool.entryFeeAddress
     entryFee: true,
-    // Version 3 (2026-12-01) adds lock_v2, so a locked pool can be re-locked before it registers
     relock: true,
-    // Version 4 (2026-12-01) adds the owner-signed `release` type
     release: true
   }
 ]
+
+/** Mainnet: one generation, its first contract, deployed with the same schema as testnet's current one */
+const MAINNET_GENERATIONS: ContractRef[] = [
+  {
+    slug: 'v1',
+    label: 'Version 1',
+    contractId,
+    schema: currentSchema,
+    // A fresh mainnet contract starts at version 1
+    deployedVersion: 1,
+    canWrite: true,
+    archivedPool: true,
+    entryFee: true,
+    relock: true,
+    release: true
+  }
+]
+
+/** Oldest first. The default generation is the last entry that accepts writes. */
+export const GENERATIONS: ContractRef[] = network === 'mainnet' ? MAINNET_GENERATIONS : TESTNET_GENERATIONS
 
 /** True when a generation's schema declares the document type — Drive rejects the query otherwise */
 export function schemaHasDocument (schema: Record<string, unknown>, type: string): boolean {

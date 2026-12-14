@@ -1,5 +1,5 @@
 import type { IdentityPublicKeyWASM, IdentityWASM, PrivateKeyWASM } from 'dash-platform-sdk/types'
-import { contractId as configuredContractId, dapiEndpoints } from '../config'
+import { contractId as configuredContractId, dapiEndpoints, network } from '../config'
 import { GENERATIONS } from '../contracts'
 
 const NETWORK_ERROR = 'Could not reach Dash Platform. Check your connection and try again.'
@@ -57,7 +57,7 @@ function withDeadline<T> (promise: Promise<T>, timeoutMs: number): Promise<T> {
 
 async function createDirectory (dapiUrls: string[]): Promise<IdentityDirectory> {
   const { DashPlatformSDK } = await import('dash-platform-sdk')
-  const sdk = new DashPlatformSDK(dapiUrls.length > 0 ? { network: 'testnet', dapiUrl: dapiUrls } as never : { network: 'testnet' })
+  const sdk = new DashPlatformSDK(dapiUrls.length > 0 ? { network, dapiUrl: dapiUrls } as never : { network })
   return {
     byKeyHash: async hash => await sdk.identities.getIdentityByPublicKeyHash(hash),
     byNonUniqueKeyHash: async hash => await sdk.identities.getIdentityByNonUniquePublicKeyHash(hash),
@@ -135,7 +135,7 @@ function validateAuthenticationKey (key: KeyFacts, appContractIds: string[]): vo
 export async function parsePrivateKey (text: string): Promise<PrivateKeyWASM> {
   const { PrivateKeyWASM } = await import('dash-platform-sdk/types')
   const value = text.trim()
-  if (/^[0-9a-f]{64}$/i.test(value)) return PrivateKeyWASM.fromHex(value, 'testnet')
+  if (/^[0-9a-f]{64}$/i.test(value)) return PrivateKeyWASM.fromHex(value, network)
   try {
     return PrivateKeyWASM.fromWIF(value)
   } catch {

@@ -10,6 +10,7 @@ import {
 import { stakerEarnings, type StakerDocuments, type StakerEarned } from '../lib/stakerStats'
 import type { Duffs, Feedback, Funding, Join, Message, Vote } from '../lib/types'
 import { backend, platformFor } from '.'
+import { network as buildNetwork } from '../config'
 import { dashscanHost, fetchAddressTransactions, fetchMasternodePayeeRows } from './dashscan'
 import { fetchPoolState } from './queries'
 import type { PlatformSource } from './types'
@@ -120,7 +121,7 @@ export async function fetchStakerBenchmark (): Promise<Benchmark | null> {
   if (backend.mode !== 'live') return null
   try {
     const height = await backend.chain.getBestBlockHeight()
-    return await networkBenchmarkFor(dashscanHost('testnet'), height)
+    return await networkBenchmarkFor(dashscanHost(buildNetwork), height)
   } catch {
     return null
   }
@@ -193,7 +194,7 @@ export async function fetchStakerProfile (identityId: string): Promise<StakerPro
   let earnings: StakerEarningsView | null = null
   let earningsUnavailable = false
   if (payees.size > 0 && backend.mode === 'live') {
-    const host = dashscanHost('testnet')
+    const host = dashscanHost(buildNetwork)
     try {
       const entries = await Promise.all([...payees].map(async ([address, height]) =>
         [address, await fetchAddressTransactions(host, address, height)] as const))
@@ -354,7 +355,7 @@ export async function fetchAllStakerEarnings (): Promise<AllStakerEarnings> {
   if (payees.size === 0) return { ok: true, total: 0, byOwner: new Map(), addresses: 0 }
 
   try {
-    const host = dashscanHost('testnet')
+    const host = dashscanHost(buildNetwork)
     const entries = await Promise.all([...payees].map(async ([address, height]) =>
       [address, await fetchAddressTransactions(host, address, height)] as const))
     const measured = stakerEarnings(shares, earningsByAddress(shares, new Map(entries)))

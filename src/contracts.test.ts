@@ -1,39 +1,44 @@
 import { expect, test } from 'vitest'
-import { GENERATIONS, lockSupportsEntries, schemaHasDocument } from './contracts'
+import {
+  GENERATIONS, defaultGeneration, generationBySlug, lockSupportsEntries, poolSupports, schemaHasDocument
+} from './contracts'
 
-const generation = (slug: string) => GENERATIONS.find(g => g.slug === slug)!
-
-test('generation 1 has no poolMeta — metadata queries must not reach its contract', () => {
-  expect(schemaHasDocument(generation('v1').schema, 'poolMeta')).toBe(false)
+test('each network numbers its generations from 1 — this build has exactly one, and it takes writes', () => {
+  expect(GENERATIONS.map(ref => ref.slug)).toEqual(['v1'])
+  expect(defaultGeneration.slug).toBe('v1')
+  expect(defaultGeneration.canWrite).toBe(true)
 })
 
-test('generation 2 declares poolMeta', () => {
-  expect(schemaHasDocument(generation('v2').schema, 'poolMeta')).toBe(true)
+test('a generation the list does not carry is null, not a silent fallback', () => {
+  expect(generationBySlug('v2')).toBeNull()
+  expect(generationBySlug('v1')).toBe(GENERATIONS[0] ?? null)
 })
 
-test('the voting key field is named differently per generation — the decoder accepts both', () => {
-  const properties = (slug: string) => (generation(slug).schema.pool as { properties: Record<string, unknown> }).properties
-  expect('votingKeyId' in properties('v1')).toBe(true)
-  expect('votingAddress' in properties('v1')).toBe(false)
-  expect('votingAddress' in properties('v2')).toBe(true)
-  expect('votingKeyId' in properties('v2')).toBe(false)
+test('the current generation declares every type the shared queries read', () => {
+  const [ref] = GENERATIONS
+  const types = ['pool', 'join', 'lock', 'lock_v2', 'consent', 'funding', 'feeFunding', 'feedback', 'message', 'vote', 'poolMeta', 'release']
+  for (const type of types) expect(schemaHasDocument(ref.schema, type), type).toBe(true)
 })
 
-test('every generation still declares the types the shared queries read', () => {
-  for (const ref of GENERATIONS) {
-    for (const type of ['pool', 'join', 'lock', 'vote', 'feedback']) {
-      expect(schemaHasDocument(ref.schema, type), `${ref.slug}.${type}`).toBe(true)
-    }
-  }
+test('schemaHasDocument gates a type the deployed contract does not declare', () => {
+  expect(schemaHasDocument(GENERATIONS[0].schema, 'chatKey')).toBe(false)
+})
+
+test('the current generation exposes every capability the schema backs', () => {
+  const [ref] = GENERATIONS
+  expect(ref.archivedPool).toBe(true)
+  expect(ref.entryFee).toBe(true)
+  expect(ref.relock).toBe(true)
+  expect(ref.release).toBe(true)
 })
 
 test('the lock packs its shares as strings — the protocol rejects arrays of objects', () => {
-  const properties = (generation('v2').schema.lock as { properties: Record<string, { type: string, items: { type: string } }> }).properties
+  const properties = (GENERATIONS[0].schema.lock as { properties: Record<string, { type: string, items: { type: string } }> }).properties
   expect(properties.entries.type).toBe('array')
   expect(properties.entries.items.type).toBe('string')
+  expect(lockSupportsEntries(GENERATIONS[0])).toBe(true)
 })
 
-test('only generation 2 can store packed shares — generation 1 must never receive entries', () => {
-  expect(lockSupportsEntries(generation('v1'))).toBe(false)
-  expect(lockSupportsEntries(generation('v2'))).toBe(true)
+test('the current pool document has no service field — the address is set with a ProUpServTx after registration', () => {
+  expect(poolSupports(GENERATIONS[0], 'service')).toBe(false)
 })

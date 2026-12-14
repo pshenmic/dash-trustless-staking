@@ -5,6 +5,7 @@ import { useState, type ReactNode } from 'react'
 import { IdentityChip } from '../components/bits'
 import { useToast } from '../components/Toast'
 import { Card, Chip, Field, Notice, PageHeader, SectionTitle } from '../components/ui'
+import { network } from '../config'
 import { backend, backendMode, setBackendMode } from '../data'
 import { mockUsernames, resetMockState } from '../data/mock/mockBackend'
 import { useSettings } from '../lib/settings'
@@ -32,12 +33,12 @@ export function SettingsPage (): ReactNode {
         <SectionTitle>Data source</SectionTitle>
         <Field
           label='Where pools come from'
-          hint={backendMode() === 'testnet'
-            ? 'Real documents on Dash Platform testnet. Creating a pool, taking a share or locking costs credits and is permanent.'
+          hint={backendMode() === 'live'
+            ? `Real documents on Dash Platform ${network}. Creating a pool, taking a share or locking costs credits and is permanent.`
             : 'An empty sandbox simulated in this browser, for trying the whole flow including registration. Nothing is sent to the network.'}
         >
           <div className='flex gap-2'>
-            <Chip active={backendMode() === 'testnet'} onClick={() => setBackendMode('testnet')}>Testnet (live)</Chip>
+            <Chip active={backendMode() === 'live'} onClick={() => setBackendMode('live')}>{network === 'mainnet' ? 'Mainnet' : 'Testnet'} (live)</Chip>
             <Chip active={backendMode() === 'mock'} onClick={() => setBackendMode('mock')}>Mock sandbox</Chip>
           </div>
         </Field>
@@ -55,7 +56,7 @@ export function SettingsPage (): ReactNode {
           </Field>
         )}
         <Field label='DAPI endpoints' optional hint='One host:port per line. Leave empty to use the network’s default nodes. Applies after a reload.' htmlFor='dapi'>
-          <Textarea id='dapi' rows={3} showPasteButton={false} font='grotesque' value={endpoints} onChange={setEndpoints} placeholder='seed-1.testnet.networks.dash.org:1443' />
+          <Textarea id='dapi' rows={3} showPasteButton={false} font='grotesque' value={endpoints} onChange={setEndpoints} placeholder='One DAPI host, e.g. seed-1.testnet.networks.dash.org:1443' />
         </Field>
         <div><Button size='sm' colorScheme='lightBlue' onClick={saveEndpoints}>Save endpoints</Button></div>
       </Card>

@@ -1,6 +1,6 @@
 import { base58, base64 } from '@scure/base'
 import type { DashPlatformSDK } from 'dash-platform-sdk'
-import { contractNonce, contractOwner } from '../../config'
+import { contractDeploy } from '../../config'
 import { addressToKeyId, addressToScript, keyIdToAddress, scriptToAddress } from '../../lib/address'
 import { ByteReader, compactSize, concatBytes, fromHex, toHex } from '../../lib/bytes'
 import { packEntry, unpackEntries } from '../../lib/lockEntries'
@@ -122,7 +122,7 @@ export function createLivePlatform (sdk: DashPlatformSDK, contract: ContractSour
         ...(typeof p.description === 'string' && p.description !== '' ? { description: p.description } : {}),
         ...(typeof p.service === 'string' && p.service !== '' ? { service: p.service } : {}),
         operatorPubKey: toHex(asBytes(p.operatorPubKey)),
-        // Generation 1 stores the field as votingKeyId; generation 2 renamed it to votingAddress
+        // The oldest contracts stored this as votingKeyId before it was renamed to votingAddress
         votingAddress: keyIdToAddress(asBytes(p.votingAddress ?? p.votingKeyId), network),
         operatorReward: asNumber(p.operatorReward),
         earlyPeriodBlocks: asNumber(p.earlyPeriodBlocks),
@@ -181,14 +181,17 @@ export function createLivePlatform (sdk: DashPlatformSDK, contract: ContractSour
 
   // Built from the generation's schema at init, so queries skip the getDataContract round-trip entirely.
   // The id is deterministic in owner + creation nonce; a contract built at another nonce (generation 2
-  // was created with the identity nonce, not 1) falls back to fetching it once.
+  // was created with the identity nonce, not 1) falls back to fetching it once, and so does a network
+  // whose contract is not deployed yet (no owner/nonce to derive from).
   // Through the SDK rather than `new DataContractWASM`: the SDK recognises its own instances, so no
   // second dpp copy can make `documents.query` take this contract for an identifier.
-  const localContract = sdk.dataContracts.create(contractOwner, contractNonce, contract.schema as never, true)
-  localContract.version = contract.deployedVersion
+  const localContract = contractDeploy == null
+    ? null
+    : sdk.dataContracts.create(contractDeploy.owner, contractDeploy.nonce, contract.schema as never, true)
+  if (localContract != null) localContract.version = contract.deployedVersion
   let fetched: Promise<DataContract> | null = null
   const dataContract = async (): Promise<DataContract> =>
-    localContract.id.base58() === contract.contractId
+    localContract != null && localContract.id.base58() === contract.contractId
       ? localContract
       : await (fetched ??= sdk.dataContracts.getDataContractByIdentifier(contract.contractId))
 

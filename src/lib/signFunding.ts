@@ -2,10 +2,14 @@ import { Network as CoreNetwork, PrivateKey, Script, Transaction } from 'dash-co
 import { secp256k1 } from '@noble/curves/secp256k1.js'
 import { sha256 } from '@noble/hashes/sha256'
 import { ripemd160 } from '@noble/hashes/ripemd160'
+import { network } from '../config'
 import { scriptToAddress } from './address.js'
 import { fromHex, toHex } from './bytes.js'
 import { legacySighash } from './registration.js'
 import type { Join, Outpoint, Prevout } from './types.js'
+
+/** The SDK's network enum for this build: its address helpers take a different type with other values */
+const CORE_NETWORK = network === 'mainnet' ? CoreNetwork.Mainnet : CoreNetwork.Testnet
 
 export type SignFundingResult =
   | { ok: true, hex: string, signedInputs: number }
@@ -19,7 +23,7 @@ function parseKey (text: string): PrivateKey | null {
   try {
     const trimmed = text.trim()
     return /^[0-9a-fA-F]{64}$/.test(trimmed)
-      ? new PrivateKey(fromHex(trimmed), CoreNetwork.Testnet, true)
+      ? new PrivateKey(fromHex(trimmed), CORE_NETWORK, true)
       : PrivateKey.fromWIF(trimmed)
   } catch {
     return null
@@ -56,7 +60,7 @@ function signInputs (joinedHex: string, inputs: Outpoint[], offset: number, keyT
 
       const key = keys.find(candidate => candidate != null && hash160(candidate.getPublicKey().bytes()) === prevout.script.slice(6, 46))
       if (key == null) {
-        missing.push(scriptToAddress(fromHex(prevout.script), 'testnet') ?? prevout.script)
+        missing.push(scriptToAddress(fromHex(prevout.script), network) ?? prevout.script)
         continue
       }
 

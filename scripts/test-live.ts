@@ -2,7 +2,7 @@
 // creates a pool and a join through the same code the app uses, then reads them back.
 // Usage: npm run test:live      (costs a small amount of credits)
 import { sha256 } from '@noble/hashes/sha256'
-import { createTestnetBackend } from '../src/data/live'
+import { createLiveBackend } from '../src/data/live'
 import { encodeAddress } from '../src/lib/address'
 import { toHex } from '../src/lib/bytes'
 // @ts-expect-error plain JS helper shared with the other scripts
@@ -13,7 +13,7 @@ const signer = async (stateTransition: any): Promise<void> => {
   stateTransition.sign(privateKey, await signingKey())
   await sdk.stateTransitions.broadcast(stateTransition)
 }
-const { platform, chain } = createTestnetBackend(CONTRACT_ID, signer)
+const { platform, chain } = createLiveBackend(CONTRACT_ID, signer)
 
 let failures = 0
 const check = (ok: boolean, label: string, detail = ''): void => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}${detail !== '' ? '  — ' + detail : ''}`); if (!ok) failures++ }

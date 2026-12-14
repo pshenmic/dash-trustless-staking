@@ -90,7 +90,8 @@ Encodings:
 - Key IDs are 20-byte hash160.
 
 Existing document types cannot gain indices or required fields later, so this schema must be right before the first deployment.
-The contract itself is `schema.json` in the repo root.
+The contract itself is one schema file per generation under `src/data/generations/` — `generation-1.json`
+for the current one.
 
 **Testnet deployment (2026-10-02):** contract `5BrN2ssGNNAZPgA1wu8TCpdZr5Fb8BrQXpaHUVWJSr3z`, owned by identity
 `9m1QYXVRyUpg99PyVD6DcdffuMhsJfgwLDxTeAg6PxDj`. `v2/scripts/test-contract.mjs` checks it on the network: one document

@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { network } from '../config'
 import { backendMode } from '../data'
 import type { WalletGrant } from './appConnect/connect'
 import { clearSession, loadSession, saveSession, type AuthSession } from './authSession'
@@ -120,7 +121,7 @@ export function WalletProvider ({ children }: { children: ReactNode }): ReactNod
         mode: 'dashConnect',
         identityId: grant.identityId,
         authKeyId: grant.keyId,
-        authKeyWif: PrivateKeyWASM.fromBytes(grant.privateKey, 'testnet').WIF(),
+        authKeyWif: PrivateKeyWASM.fromBytes(grant.privateKey, network).WIF(),
         authKeyExpiresAt: grant.expiresAt
       }
       saveSession(next)

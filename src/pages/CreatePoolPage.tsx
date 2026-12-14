@@ -8,7 +8,7 @@ import { errorMessage, useToast } from '../components/Toast'
 import { backend, platformFor } from '../data'
 import { randomBase58, randomHex, seededRandom } from '../data/mock/mockHash'
 import { useHostingOptions, useWrite } from '../hooks/data'
-import { buildHostingProvider, HOSTING_VOTING_ADDRESS } from '../hosting'
+import { buildHostingProvider, HOSTING_ENABLED, HOSTING_VOTING_ADDRESS } from '../hosting'
 import { COLLATERAL, MAX_ENTRY_FEE, MAX_EARLY_PERIOD_BLOCKS, MAX_SHARES, MIN_SHARES } from '../lib/consensus'
 import { blocksToDuration, formatBasisPoints, formatDash, parseDash } from '../lib/format'
 import { poolDisplayName } from '../lib/poolName'
@@ -90,13 +90,14 @@ export function CreatePoolPage (): ReactNode {
   // Live hosting comes from pshenmic.dev's Platform contract; the mock sandbox keeps its preview keys
   const hosting = useHostingOptions()
   const hostingProvider = buildHostingProvider(hosting.data?.terms ?? null, hosting.data?.servers ?? [])
-  const providers = backend.mode === 'mock' ? OPERATOR_PROVIDERS : [hostingProvider]
+  // A network without a hosting contract has no hosted operator to offer
+  const providers = backend.mode === 'mock' ? OPERATOR_PROVIDERS : HOSTING_ENABLED ? [hostingProvider] : []
   const provider = providers.find(p => p.id === operatorSource) ?? null
   const [form, setForm] = useState(() => ({
     service: '', operatorPubKey: '', votingAddress: '',
     operatorReward: '5', earlyPeriodBlocks: '17280', earlyPenalty: '5', fee: '', feePayer: 'creator',
     entryFee: '', entryFeeAddress: '',
-    allowVoting: 'true',
+    allowVoting: HOSTING_VOTING_ADDRESS === '' ? 'false' : 'true',
     // Old drafts predate the fee fields; keep their values and fill the new ones with defaults
     ...(draft?.form ?? {})
   }))
@@ -310,21 +311,23 @@ export function CreatePoolPage (): ReactNode {
                       <Input id='pool-service' value={form.service} onChange={e => set('service')(e.target.value)} placeholder='203.0.113.10:9999' spellCheck={false} />
                     </Field>
                   )}
-                  <label className='flex items-start gap-3 text-small'>
-                    <input
-                      type='checkbox'
-                      className='mt-1'
-                      checked={form.allowVoting !== 'false'}
-                      onChange={e => set('allowVoting')(e.target.checked ? 'true' : 'false')}
-                    />
-                    <span>
-                      <span className='font-bold'>Allow members to vote</span>
-                      <span className='block text-tag text-muted'>Use the shared voting address so members can record governance choices in the app. With your own voting address, the pool can’t take part in shared voting.</span>
-                    </span>
-                  </label>
-                  {form.allowVoting === 'false' && (
+                  {HOSTING_VOTING_ADDRESS !== '' && (
+                    <label className='flex items-start gap-3 text-small'>
+                      <input
+                        type='checkbox'
+                        className='mt-1'
+                        checked={form.allowVoting !== 'false'}
+                        onChange={e => set('allowVoting')(e.target.checked ? 'true' : 'false')}
+                      />
+                      <span>
+                        <span className='font-bold'>Allow members to vote</span>
+                        <span className='block text-tag text-muted'>Use the shared voting address so members can record governance choices in the app. With your own voting address, the pool can’t take part in shared voting.</span>
+                      </span>
+                    </label>
+                  )}
+                  {(form.allowVoting === 'false' || HOSTING_VOTING_ADDRESS === '') && (
                     <Field label='Voting address' error={show('votingAddress')} hint='A P2PKH address whose key votes on governance proposals' htmlFor='pool-voting'>
-                      <Input id='pool-voting' value={form.votingAddress} onChange={e => set('votingAddress')(e.target.value)} placeholder='y…' spellCheck={false} />
+                      <Input id='pool-voting' value={form.votingAddress} onChange={e => set('votingAddress')(e.target.value)} placeholder={network === 'mainnet' ? 'X…' : 'y…'} spellCheck={false} />
                     </Field>
                   )}
                   <Field label='Operator fee' error={show('operatorReward')} hint='Your cut of each masternode reward, before members are paid' htmlFor='pool-reward'>

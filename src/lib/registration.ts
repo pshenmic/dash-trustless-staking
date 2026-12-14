@@ -3,6 +3,7 @@ import { secp256k1 } from '@noble/curves/secp256k1.js'
 import { ripemd160 } from '@noble/hashes/ripemd160'
 import { sha256 } from '@noble/hashes/sha256'
 import { base64 } from '@scure/base'
+import { network } from '../config'
 import { addressToScript } from './address.js'
 import { concatBytes, fromHex, toHex } from './bytes.js'
 import { verifyCompact } from './compactSignature.js'
@@ -36,7 +37,7 @@ function outpointKey (op: Outpoint): string { return `${op.txid}:${op.vout}` }
 
 function toScript (addressOrScript: string): Script {
   if (/^76a914[a-fA-F0-9]{40}88ac$/.test(addressOrScript)) return Script.fromHex(addressOrScript)
-  return Script.fromHex(toHex(addressToScript(addressOrScript, 'testnet')))
+  return Script.fromHex(toHex(addressToScript(addressOrScript, network)))
 }
 
 function ownerHex (addressOrScript: string): string { return toScript(addressOrScript).hex().slice(6, 46) }

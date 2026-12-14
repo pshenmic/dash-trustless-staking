@@ -1,5 +1,6 @@
 import { useMutation, useQueries, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { backend, platformFor } from '../data'
+import { HOSTING_ENABLED } from '../hosting'
 import {
   fetchCreatorProfile, fetchHomeStats, fetchMyActivity, fetchOnchainShareOwners, fetchPoolEarnings, fetchPoolState, fetchPoolSummaries, fetchProposalSentiment, fetchGovernanceStats, fetchStatsSource,
   type ActionKind, type CreatorProfile, type OnchainOwnersResult, type PoolState, type PoolSummary, type ProposalSentiment, type StatsSource
@@ -397,7 +398,7 @@ export function useHostingOptions (): UseQueryResult<HostingOptions> {
   return useQuery({
     queryKey: ['hosting'],
     queryFn: async () => await backend.hosting.getOptions(),
-    enabled: backend.mode === 'live',
+    enabled: backend.mode === 'live' && HOSTING_ENABLED,
     staleTime: 30_000
   })
 }

@@ -123,7 +123,7 @@ function NewActions ({ state, onShowMembers }: { state: PoolState, onShowMembers
 
       {!backend.features.registration && (
         <Notice tone='info' title='Signing is not wired in this build'>
-          Pools, joins and the lock work on testnet. The registration transaction builder is still being wired, so
+          Pools, joins and the lock work, but the registration transaction builder is still being wired in this build, so
           there is nothing to sign yet.
         </Notice>
       )}

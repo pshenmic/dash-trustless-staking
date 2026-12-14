@@ -1,7 +1,7 @@
 import type { DashPlatformSDK } from 'dash-platform-sdk'
 import { secp256k1 } from '@noble/curves/secp256k1.js'
 import { base58, base64 } from '@scure/base'
-import { dapiEndpoints } from '../../config'
+import { dapiEndpoints, network } from '../../config'
 import { fromHex, toHex } from '../../lib/bytes'
 import {
   APP_CONNECT_MAX_REQUEST_AGE_MS,
@@ -238,7 +238,7 @@ export function walletConnectionId (): Uint8Array {
 export async function connectOverDapi (): Promise<ConnectPort> {
   const { DashPlatformSDK } = await import('dash-platform-sdk')
   const urls = dapiEndpoints()
-  const sdk = new DashPlatformSDK(urls.length > 0 ? { network: 'testnet', dapiUrl: urls } as never : { network: 'testnet' })
+  const sdk = new DashPlatformSDK(urls.length > 0 ? { network, dapiUrl: urls } as never : { network })
   return connectPort(sdk)
 }
 
@@ -290,7 +290,7 @@ export function newWalletRequest (options: WalletRequestOptions): WalletRequest 
   }
   return {
     request,
-    uri: buildAppConnectUri(request, 'testnet'),
+    uri: buildAppConnectUri(request, network),
     requestHash: appConnectRequestHash(request),
     createdAt: now,
     expiresAt: now + APP_CONNECT_MAX_REQUEST_AGE_MS,

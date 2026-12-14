@@ -7,6 +7,7 @@ import { mockSignedFundingHex } from '../data/mock/mockTxBuilder'
 import type { MemberState, PoolState } from '../data/queries'
 import { useWrite } from '../hooks/data'
 import { blocksToDuration, formatBasisPoints, formatDash } from '../lib/format'
+import { useNetwork } from '../lib/network'
 import { signerProblem } from '../lib/rules'
 import { signConsentWithKey } from '../lib/signConsent'
 import { signFeeInputsWithKeys, signFundingWithKeys } from '../lib/signFunding'
@@ -25,6 +26,7 @@ type Method = 'core' | 'wallet' | 'key'
  */
 export function SignPanel ({ kind, state, member, onFeeSignature }: { kind: Kind, state: PoolState, member: MemberState, onFeeSignature?: (signedHex: string) => void }): ReactNode {
   const { activeIdentity } = useWallet()
+  const { network } = useNetwork()
   const { notify } = useToast()
   const [input, setInput] = useState('')
   const [method, setMethod] = useState<Method>('core')
@@ -125,7 +127,7 @@ export function SignPanel ({ kind, state, member, onFeeSignature }: { kind: Kind
     ? []
     : [...new Set(me.join.inputs.map(input => {
       const prevout = state.prevouts.get(`${input.txid}:${input.vout}`)
-      return prevout == null ? null : scriptToAddress(fromHex(prevout.script), 'testnet')
+      return prevout == null ? null : scriptToAddress(fromHex(prevout.script), network)
     }).filter((address): address is string => address != null))]
 
   return (
@@ -357,6 +359,7 @@ function parseFunding (input: string, extract: (hex: string) => string[] | null)
  */
 export function FeeFundingPanel ({ state, prefill }: { state: PoolState, prefill?: string | null }): ReactNode {
   const { activeIdentity } = useWallet()
+  const { network } = useNetwork()
   const { notify } = useToast()
   const [input, setInput] = useState(prefill ?? '')
   useEffect(() => { if (prefill != null) setInput(prefill) }, [prefill])
@@ -396,7 +399,7 @@ export function FeeFundingPanel ({ state, prefill }: { state: PoolState, prefill
 
   const feeAddresses = [...new Set(feeInputs.map(outpoint => {
     const prevout = state.prevouts.get(`${outpoint.txid}:${outpoint.vout}`)
-    return prevout == null ? null : scriptToAddress(fromHex(prevout.script), 'testnet')
+    return prevout == null ? null : scriptToAddress(fromHex(prevout.script), network)
   }).filter((address): address is string => address != null))]
 
   const command = `signrawtransactionwithwallet ${joinedHex}`

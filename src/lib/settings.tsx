@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
+import { network } from '../config'
 import type { Network } from './types'
 
 export interface Settings {
@@ -9,7 +10,7 @@ export interface Settings {
   banList: string[]
 }
 
-const DEFAULTS: Settings = { network: 'testnet', dapiEndpoints: [], banList: [] }
+const DEFAULTS: Settings = { network, dapiEndpoints: [], banList: [] }
 const STORAGE_KEY = 'dts:settings'
 
 function load (): Settings {

@@ -1,20 +1,22 @@
 import {
   ExtraPayload, Input, Network as CoreNetwork, Output, PrivateKey, Script, Transaction, TransactionType
 } from 'dash-core-sdk'
+import { network } from '../config'
 import { addressToKeyId, addressToScript } from './address.js'
 import { fromHex, toHex } from './bytes.js'
 import { signCompact } from './compactSignature.js'
 import type { DissolutionContext } from './dissolution.js'
 import { rawDigest } from './registration.js'
 import { previewUnilateralDissolve } from './rules.js'
-import type { Duffs, Network } from './types.js'
+import type { Duffs } from './types.js'
 
-const NETWORK: Network = 'testnet'
+/** The SDK's network enum for this build: its address helpers take a different type with other values */
+const CORE_NETWORK = network === 'mainnet' ? CoreNetwork.Mainnet : CoreNetwork.Testnet
 
 export type SignDissolutionResult = { ok: true, hex: string } | { ok: false, error: string }
 
 function toScript (address: string): Script {
-  return Script.fromHex(toHex(addressToScript(address, NETWORK)))
+  return Script.fromHex(toHex(addressToScript(address, network)))
 }
 
 /**
@@ -32,14 +34,14 @@ export function signDissolutionWithKey (
   try {
     const text = privateKeyText.trim()
     key = /^[0-9a-fA-F]{64}$/.test(text)
-      ? new PrivateKey(fromHex(text), CoreNetwork.Testnet, true)
+      ? new PrivateKey(fromHex(text), CORE_NETWORK, true)
       : PrivateKey.fromWIF(text)
   } catch {
     return { ok: false, error: 'Not a valid WIF or 64-character hex private key' }
   }
 
   const keyId = key.getPublicKey().getPublicKeyHash()
-  const expected = toHex(addressToKeyId(member.ownerAddress, NETWORK))
+  const expected = toHex(addressToKeyId(member.ownerAddress, network))
   if (keyId !== expected) {
     return { ok: false, error: `This key owns another address (${keyId.slice(0, 8)}…), not your share owner ${expected.slice(0, 8)}…` }
   }
