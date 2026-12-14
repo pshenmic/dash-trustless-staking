@@ -296,4 +296,4 @@ spacing from the Dash Brand Guidelines 2026 (`src/index.css`).
 
 ## License
 
-ISC
+MIT
