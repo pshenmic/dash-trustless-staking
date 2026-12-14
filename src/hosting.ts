@@ -8,26 +8,41 @@ import type { OperatorProvider } from './operators'
  * no hosting contract yet, so hosted operators are absent there: a creator brings their own BLS key.
  * Deploying that contract is what fills these in.
  */
-const HOSTING: Record<Network, { contractId: string, ownerId: string, votingAddress: string }> = {
-  testnet: {
-    contractId: '48mAzzn5UV3vLLm1M5iXs9i2qrcvpBh1kv3imdTaRxhg',
-    // Controller identity that owns the hosting contract; `terms` is a singleton on its `$ownerId` index
-    ownerId: '9m1QYXVRyUpg99PyVD6DcdffuMhsJfgwLDxTeAg6PxDj',
-    // The voting address whose key is loaded in the voting software (nodes.pshenmic.dev)
-    votingAddress: 'ygVtwBQx7MiHS84FtX8CFTqgFBf8z25B2b'
-  },
-  mainnet: { contractId: '', ownerId: '', votingAddress: '' }
+export interface HostingContract {
+  /** pshenmic.dev's Platform contract: the `terms` singleton and one document per server */
+  contractId: string
+  /** Controller identity that owns it; `terms` is read as a singleton on its `$ownerId` index */
+  ownerId: string
+  /** The address whose key the operator's voting software holds (nodes.pshenmic.dev) */
+  votingAddress: string
 }
 
-export const HOSTING_CONTRACT_ID = import.meta.env?.VITE_HOSTING_CONTRACT_ID ?? HOSTING[network].contractId
-export const HOSTING_OWNER_ID = import.meta.env?.VITE_HOSTING_OWNER_ID ?? HOSTING[network].ownerId
+/** One hosting contract per network; mainnet's terms carry this same address as `votingKeyId` */
+export const HOSTING_BY_NETWORK: Record<Network, HostingContract> = {
+  testnet: {
+    contractId: '48mAzzn5UV3vLLm1M5iXs9i2qrcvpBh1kv3imdTaRxhg',
+    ownerId: '9m1QYXVRyUpg99PyVD6DcdffuMhsJfgwLDxTeAg6PxDj',
+    votingAddress: 'ygVtwBQx7MiHS84FtX8CFTqgFBf8z25B2b'
+  },
+  mainnet: {
+    contractId: '5aaeXemy9rrAU8h5AXJSUXTJxKQrxTgDvjRGuKYUutf4',
+    ownerId: 'BjixEUbqeUZK7BRdqtLgjzwFBovx4BRwS2iwhMriiYqp',
+    // Decoded from that contract's terms.terms.votingKeyId, so the chain is the source of this address
+    votingAddress: 'Xkz6vHrbr7ZMVMysiH8XfWUp6LPh7oNCv4'
+  }
+}
+
+const hosting = HOSTING_BY_NETWORK[network]
+
+export const HOSTING_CONTRACT_ID = import.meta.env?.VITE_HOSTING_CONTRACT_ID ?? hosting.contractId
+export const HOSTING_OWNER_ID = import.meta.env?.VITE_HOSTING_OWNER_ID ?? hosting.ownerId
 
 /**
  * The voting address hosted pools pin to: the key the operator's voting software holds, kept beside the
  * hosting contract rather than derived from it. The governance tab offers shared voting only for pools
  * whose voting address matches it.
  */
-export const HOSTING_VOTING_ADDRESS = import.meta.env?.VITE_VOTING_ADDRESS ?? HOSTING[network].votingAddress
+export const HOSTING_VOTING_ADDRESS = import.meta.env?.VITE_VOTING_ADDRESS ?? hosting.votingAddress
 
 /** Whether this network has a hosting contract to read; false hides the hosted-operator option */
 export const HOSTING_ENABLED = HOSTING_CONTRACT_ID !== '' && HOSTING_OWNER_ID !== ''
@@ -50,7 +65,7 @@ export function buildHostingProvider (terms: HostingTerms | null, servers: Hosti
         .sort((a, b) => a.name.localeCompare(b.name))
         .map(server => ({
           pubKey: server.operatorPubKey.toLowerCase(),
-          city: `${server.name} · ${server.region}`,
+          city: server.region === '' ? server.name : `${server.name} · ${server.region}`,
           operatorReward: terms.operatorRewardMin,
           votingAddress: HOSTING_VOTING_ADDRESS
         }))

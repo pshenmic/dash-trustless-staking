@@ -20,15 +20,16 @@ function decodeTerms (doc: RawDocument): HostingTerms | null {
   }
 }
 
-function decodeServer (doc: RawDocument): HostingServer | null {
+/** Only a server marked AVAILABLE can back a new pool; `region` is optional, so an absent one reads empty */
+export function decodeServer (doc: RawDocument): HostingServer | null {
   const properties = doc.properties
   if (properties.status !== 'AVAILABLE') return null
-  if (typeof properties.name !== 'string' || typeof properties.region !== 'string') return null
+  if (typeof properties.name !== 'string') return null
   const rawKey = properties.operatorPubKey
   if (!(rawKey instanceof Uint8Array) && !Array.isArray(rawKey)) return null
   const operatorPubKey = toHex(Uint8Array.from(rawKey as Uint8Array | number[]))
   if (operatorPubKey.length !== 96) return null
-  return { name: properties.name, region: properties.region, operatorPubKey }
+  return { name: properties.name, region: typeof properties.region === 'string' ? properties.region : '', operatorPubKey }
 }
 
 /** Reads pshenmic.dev's hosting contract: the singleton terms and the AVAILABLE servers */

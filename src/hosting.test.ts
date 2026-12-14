@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { HOSTING_CONTRACT_ID, HOSTING_OWNER_ID, HOSTING_VOTING_ADDRESS, buildHostingProvider } from './hosting'
+import { HOSTING_BY_NETWORK, HOSTING_CONTRACT_ID, HOSTING_OWNER_ID, HOSTING_VOTING_ADDRESS, buildHostingProvider } from './hosting'
 
 const terms = {
   operatorRewardMin: 500,
@@ -47,5 +47,22 @@ describe('buildHostingProvider', () => {
     expect(HOSTING_CONTRACT_ID).toBe('48mAzzn5UV3vLLm1M5iXs9i2qrcvpBh1kv3imdTaRxhg')
     expect(HOSTING_OWNER_ID).toBe('9m1QYXVRyUpg99PyVD6DcdffuMhsJfgwLDxTeAg6PxDj')
     expect(HOSTING_VOTING_ADDRESS).toBe('ygVtwBQx7MiHS84FtX8CFTqgFBf8z25B2b')
+  })
+
+  test('carries one hosting contract per network, each with its own controller and voting address', () => {
+    expect(HOSTING_BY_NETWORK.mainnet.contractId).toBe('5aaeXemy9rrAU8h5AXJSUXTJxKQrxTgDvjRGuKYUutf4')
+    expect(HOSTING_BY_NETWORK.mainnet.ownerId).toBe('BjixEUbqeUZK7BRdqtLgjzwFBovx4BRwS2iwhMriiYqp')
+    // The mainnet contract's terms carry this address as votingKeyId
+    expect(HOSTING_BY_NETWORK.mainnet.votingAddress).toBe('Xkz6vHrbr7ZMVMysiH8XfWUp6LPh7oNCv4')
+    for (const contract of Object.values(HOSTING_BY_NETWORK)) {
+      expect(contract.contractId).not.toBe('')
+      expect(contract.ownerId).not.toBe('')
+      expect(contract.votingAddress).not.toBe('')
+    }
+  })
+
+  test('names a server without a region by its name alone', () => {
+    const bare = { name: 'us-1', region: '', operatorPubKey: 'ef'.repeat(48) }
+    expect(buildHostingProvider(terms, [bare]).keys[0]?.city).toBe('us-1')
   })
 })

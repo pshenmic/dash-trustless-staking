@@ -1,0 +1,27 @@
+import { describe, expect, test } from 'vitest'
+import { decodeServer } from './hosting'
+
+const key = new Uint8Array(48).fill(7)
+
+function doc (properties: Record<string, unknown>): { properties: Record<string, unknown> } {
+  return { properties }
+}
+
+describe('decodeServer', () => {
+  test('keeps an available server and reads a missing region as empty', () => {
+    expect(decodeServer(doc({ status: 'AVAILABLE', name: 'us-1', operatorPubKey: key }))).toEqual({
+      name: 'us-1',
+      region: '',
+      operatorPubKey: '07'.repeat(48)
+    })
+  })
+
+  test('drops a server that is not AVAILABLE yet', () => {
+    expect(decodeServer(doc({ status: 'PROVISIONING', name: 'us-1', operatorPubKey: key }))).toBeNull()
+  })
+
+  test('drops a server without a usable operator key', () => {
+    expect(decodeServer(doc({ status: 'AVAILABLE', name: 'us-1', operatorPubKey: new Uint8Array(8) }))).toBeNull()
+    expect(decodeServer(doc({ status: 'AVAILABLE', name: 'us-1', region: 'eu' }))).toBeNull()
+  })
+})
