@@ -2,6 +2,7 @@ import { DashLogo, useTheme } from 'dash-ui-kit/react'
 import { Button } from './Button'
 import { useEffect, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
+import { network } from '../config'
 import { backend } from '../data'
 import { useSyncActiveGeneration } from '../generations'
 import { useUsername } from '../hooks/data'
@@ -46,7 +47,7 @@ function Banners (): ReactNode {
     <>
       {backend.mode === 'live' && (
         <div className='bg-midnight px-4 py-2 text-center text-tag text-white/85'>
-          Testnet: pools, shares and locks are real Platform documents.{' '}
+          {network === 'mainnet' ? 'Mainnet' : 'Testnet'}: pools, shares and locks are real Platform documents.{' '}
           <Link to='/settings' className='font-bold text-mint underline-offset-2 hover:underline'>Settings</Link>
         </div>
       )}
