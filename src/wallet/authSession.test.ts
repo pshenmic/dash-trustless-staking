@@ -41,6 +41,23 @@ describe('authSession', () => {
     expect(loadSession()).toEqual(extension)
   })
 
+  test('round-trips a DashConnect session with its key expiry', () => {
+    const wallet: AuthSession = {
+      mode: 'dashConnect',
+      identityId: 'identity',
+      authKeyId: 4,
+      authKeyWif: 'cV1',
+      authKeyExpiresAt: 1_802_592_000_000
+    }
+    saveSession(wallet)
+    expect(loadSession()).toEqual(wallet)
+  })
+
+  test('returns null for a DashConnect session missing its key expiry', () => {
+    sessionStorage.setItem('dts:auth', JSON.stringify({ mode: 'dashConnect', identityId: 'id', authKeyId: 4, authKeyWif: 'cV1' }))
+    expect(loadSession()).toBeNull()
+  })
+
   test('migrates a legacy localStorage session into sessionStorage once', () => {
     localStorage.setItem('dts:auth', JSON.stringify(session))
     expect(loadSession()).toEqual(session)

@@ -12,14 +12,14 @@ export function clearSignerKeyCache (): void {
 }
 
 /**
- * The one signer the live backend uses. A private-key session signs and broadcasts locally; with no
- * session it falls through to the extension (kept for the extension release, not reachable from the
- * login dialog yet).
+ * The one signer the live backend uses. A private-key or DashConnect session signs and broadcasts
+ * locally; with no such session it falls through to the extension (kept for the extension release,
+ * not reachable from the login dialog yet).
  */
 export function createSigner (sdk: DashPlatformSDK): Signer {
   return async stateTransition => {
     const session = currentSession()
-    if (session?.mode !== 'privateKey') {
+    if (session?.mode !== 'privateKey' && session?.mode !== 'dashConnect') {
       await extensionSigner(stateTransition)
       return
     }

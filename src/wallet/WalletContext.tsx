@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { backendMode } from '../data'
+import type { WalletGrant } from './appConnect/connect'
 import { clearSession, loadSession, saveSession, type AuthSession } from './authSession'
 import { connectExtension, watchForExtension } from './extension'
 import { findIdentityForKeys, parsePrivateKey } from './identity'
@@ -23,6 +24,8 @@ interface WalletContextValue {
   openLogin: () => void
   closeLogin: () => void
   loginWithPrivateKey: (authenticationKeyText: string) => Promise<void>
+  /** Adopts the key a mobile Dash wallet granted through DashConnect */
+  loginWithDashConnect: (grant: WalletGrant) => Promise<void>
   loginWithExtension: () => Promise<void>
   logout: () => void
   selectIdentity: (id: string) => void
@@ -108,6 +111,33 @@ export function WalletProvider ({ children }: { children: ReactNode }): ReactNod
     }
   }, [])
 
+  const loginWithDashConnect = useCallback(async (grant: WalletGrant) => {
+    setError(null)
+    setStatus('connecting')
+    try {
+      const { PrivateKeyWASM } = await import('dash-platform-sdk/types')
+      const next: AuthSession = {
+        mode: 'dashConnect',
+        identityId: grant.identityId,
+        authKeyId: grant.keyId,
+        authKeyWif: PrivateKeyWASM.fromBytes(grant.privateKey, 'testnet').WIF(),
+        authKeyExpiresAt: grant.expiresAt
+      }
+      saveSession(next)
+      setSession(next)
+      setStatus('connected')
+      setLoginOpen(false)
+      writeStorage(LEGACY_CONNECTED_KEY, '1')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+      setStatus(loadSession() == null ? 'disconnected' : 'connected')
+      throw e
+    } finally {
+      // The session keeps the key as a WIF string, so these bytes are spent
+      grant.privateKey.fill(0)
+    }
+  }, [])
+
   const loginWithExtension = useCallback(async () => {
     setError(null)
     setStatus('connecting')
@@ -166,13 +196,14 @@ export function WalletProvider ({ children }: { children: ReactNode }): ReactNod
     openLogin,
     closeLogin,
     loginWithPrivateKey,
+    loginWithDashConnect,
     loginWithExtension,
     logout,
     selectIdentity,
     setPreviewIdentity
   }), [
     status, session, identity, identities, previewIdentity, error, loginOpen, openLogin, closeLogin,
-    loginWithPrivateKey, loginWithExtension, logout, selectIdentity, setPreviewIdentity
+    loginWithPrivateKey, loginWithDashConnect, loginWithExtension, logout, selectIdentity, setPreviewIdentity
   ])
 
   return <WalletContext.Provider value={value}>{children}</WalletContext.Provider>

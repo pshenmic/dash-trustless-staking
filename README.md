@@ -119,9 +119,10 @@ no way for the creator to fill in the gap, and a spent input simply makes the br
 
 ![A pool page: one activity feed with chat messages and lifecycle events, the pool details in their own tab, and the action panel](docs/screenshots/pool.png)
 
-1. **Log in.** Dash Platform Extension (preferred) or two keys of the same Platform identity — an
-   AUTHENTICATION key to sign your actions and an ENCRYPTION key to open the private chat. Private-key
-   sessions live in session storage: a reload keeps you logged in, closing the browser logs you out.
+1. **Log in.** Dash Platform Extension, Dash Wallet on your phone (scan the `dashpay://connect` code,
+   which grants the app a key limited to this contract), or paste a HIGH AUTHENTICATION key of a
+   Platform identity. Private-key and Dash Wallet sessions live in session storage: a reload keeps you
+   logged in, closing the browser logs you out.
 2. **Create a pool.** Give it a name and description, then choose the operator: your own BLS operator
    key for a node you run, or a hosted operator from [pshenmic.dev](https://pshenmic.dev)'s Platform
    hosting contract. Set the operator fee, voting address, early period and penalty, and who pays the

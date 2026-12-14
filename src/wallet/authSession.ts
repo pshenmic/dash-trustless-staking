@@ -5,6 +5,15 @@ export type AuthSession =
     authKeyId: number
     authKeyWif: string
   }
+  | {
+    /** A key a mobile Dash wallet granted through DashConnect; signs this app's contract only */
+    mode: 'dashConnect'
+    identityId: string
+    authKeyId: number
+    authKeyWif: string
+    /** Block time (ms) from which the wallet's key stops signing */
+    authKeyExpiresAt: number
+  }
   | { mode: 'extension', identityId: string, identities?: string[] }
 
 const STORAGE_KEY = 'dts:auth'
@@ -52,6 +61,19 @@ function parse (raw: string | null): AuthSession | null {
         mode: 'extension',
         identityId: value.identityId,
         ...(identities.length > 0 ? { identities } : {})
+      }
+    }
+    if (value.mode === 'dashConnect') {
+      if (
+        typeof value.authKeyId !== 'number' || typeof value.authKeyWif !== 'string' ||
+        typeof value.authKeyExpiresAt !== 'number'
+      ) return null
+      return {
+        mode: 'dashConnect',
+        identityId: value.identityId,
+        authKeyId: value.authKeyId,
+        authKeyWif: value.authKeyWif,
+        authKeyExpiresAt: value.authKeyExpiresAt
       }
     }
     if (value.mode !== 'privateKey') return null
