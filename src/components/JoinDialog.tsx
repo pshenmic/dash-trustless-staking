@@ -3,7 +3,9 @@ import { Button } from './Button'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState, type ReactNode } from 'react'
 import { backend } from '../data'
+import { fetchAddressUtxos, dashscanHost } from '../data/dashscan'
 import { fetchSpentOutpoints } from '../data/queries'
+import { decodeAddress } from '../lib/address'
 import { mockRegisterOutput } from '../data/mock/mockBackend'
 import { randomBase58, randomHex, seededRandom } from '../data/mock/mockHash'
 import { useWrite } from '../hooks/data'
@@ -40,6 +42,10 @@ export function JoinDialog ({ pool, open, onOpenChange, initial = null }: Props)
   const [fields, setFields] = useState({ ownerAddress: '', refundAddress: '', rewardAddress: '', changeAddress: '' })
   const [utxos, setUtxos] = useState<string[]>([''])
   const [touched, setTouched] = useState(false)
+  const [findAddress, setFindAddress] = useState('')
+  const [finding, setFinding] = useState(false)
+  const [findError, setFindError] = useState<string | null>(null)
+  const [findNote, setFindNote] = useState<string | null>(null)
 
   // A top-up pre-fills the current join: same addresses, same UTXOs, a larger amount
   useEffect(() => {
@@ -55,7 +61,37 @@ export function JoinDialog ({ pool, open, onOpenChange, initial = null }: Props)
         })
     setUtxos(initial == null || initial.inputs.length === 0 ? [''] : initial.inputs.map(i => `${i.txid}:${i.vout}`))
     setTouched(false)
+    setFindAddress('')
+    setFindError(null)
+    setFindNote(null)
   }, [open, initial?.id])
+
+  /** Fills the UTXO list from an address the member holds, instead of making them hunt for txid:vout */
+  const findUtxos = async (): Promise<void> => {
+    const address = findAddress.trim()
+    setFindError(null)
+    setFindNote(null)
+    if (decodeAddress(address, network) == null) {
+      setFindError(`That is not a ${network} address`)
+      return
+    }
+    setFinding(true)
+    try {
+      const found = await fetchAddressUtxos(dashscanHost(network), address)
+      if (found == null) {
+        setFindError('Dashscan could not be read, so the coins were not looked up. Paste the UTXOs by hand.')
+        return
+      }
+      if (found.length === 0) {
+        setFindNote('No unspent coins were found for that address in the history that was read — a coin can still be entered by hand.')
+        return
+      }
+      setUtxos(found.map(utxo => `${utxo.txid}:${utxo.vout}`))
+      setFindNote(`${found.length} unspent ${found.length === 1 ? 'coin' : 'coins'} found, ${formatDash(found.reduce((sum, utxo) => sum + utxo.value, 0))} in total.`)
+    } finally {
+      setFinding(false)
+    }
+  }
 
   const amount = parseDash(amountText)
   const input: JoinInput = { amount, ...fields }
@@ -171,6 +207,34 @@ export function JoinDialog ({ pool, open, onOpenChange, initial = null }: Props)
         <Field label='Reward address' optional error={show('rewardAddress')} hint='Where your share of the rewards goes. Defaults to the refund address.' htmlFor='join-reward'>
           <Input id='join-reward' value={fields.rewardAddress} onChange={set('rewardAddress')} placeholder='y…' spellCheck={false} />
         </Field>
+
+        {backend.mode === 'live' && (
+          <div className='flex flex-col gap-2'>
+            <Field
+              label='Find UTXOs by address'
+              optional
+              error={findError ?? undefined}
+              hint='Paste an address your wallet controls and its unspent coins are listed below. Only the recent history of that address is read, so a coin that does not appear can still be entered by hand.'
+              htmlFor='join-find'
+            >
+              <div className='flex gap-2'>
+                <div className='min-w-0 flex-1'>
+                  <Input
+                    id='join-find'
+                    value={findAddress}
+                    onChange={e => { setFindAddress(e.target.value); setFindError(null); setFindNote(null) }}
+                    placeholder={network === 'mainnet' ? 'X…' : 'y…'}
+                    spellCheck={false}
+                  />
+                </div>
+                <Button size='md' colorScheme='lightBlue' onClick={() => void findUtxos()} disabled={finding || findAddress.trim() === ''}>
+                  {finding ? 'Looking…' : 'Find'}
+                </Button>
+              </div>
+            </Field>
+            {findNote != null && <div className='text-small text-muted'>{findNote}</div>}
+          </div>
+        )}
 
         <div className='flex flex-col gap-2'>
           <span className='text-small font-bold'>Your UTXOs</span>

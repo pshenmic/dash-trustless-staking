@@ -1,5 +1,6 @@
 import type { DashscanAddressTx } from '../lib/economics'
 import type { DashscanBlock, DashscanMasternode, DashscanSnapshot, DashscanTransaction } from '../lib/stats'
+import { unspentOutputs, type AddressUtxo } from '../lib/utxo'
 
 /*
  * Dashscan's public API, called straight from the browser (it answers `access-control-allow-origin: *`).
@@ -43,6 +44,18 @@ async function newestPage<T> (host: string, path: string, size = PAGE_SIZE): Pro
   const page = Math.max(1, Math.ceil(total / size))
   const last = await getJson<Page<T>>(`${host}${path}?limit=${size}&page=${page}`)
   return last.resultSet
+}
+
+/**
+ * The unspent outputs paying an address, from the pages of its history that are read. `null` means the
+ * index could not be answered — never read as an empty wallet.
+ */
+export async function fetchAddressUtxos (host: string, address: string, maxPages = 10): Promise<AddressUtxo[] | null> {
+  try {
+    return unspentOutputs(await fetchAddressTransactions(host, address, 0, maxPages), address)
+  } catch {
+    return null
+  }
 }
 
 export async function fetchDashscanSnapshot (host: string): Promise<DashscanSnapshot> {

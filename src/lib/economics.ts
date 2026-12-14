@@ -9,6 +9,8 @@ import type { Duffs } from './types'
 export interface DashscanOutput {
   address?: string | null
   value?: number | string
+  /** The transaction that consumed this output, when the index knows it — the direct answer to "is it spent" */
+  spentTxId?: string | null
 }
 
 export interface DashscanInput {
