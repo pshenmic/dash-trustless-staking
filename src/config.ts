@@ -24,13 +24,17 @@ export const settingsStorageKey = `dts:settings:${network}`
 export const contractId = import.meta.env?.VITE_CONTRACT_ID ?? ''
 
 /**
- * Owner identity and creation nonce of the current pool contract, per network. The contract id is derived
- * from these two, so the client rebuilds it from the schema instead of fetching it from DAPI; a contract
- * created at another nonce (or a later testnet redeploy) simply fails that comparison and is fetched once.
- * Null until the contract is deployed on that network.
+ * Owner identity and creation nonce of the current pool contract, per network. A contract id is derived from
+ * owner + nonce + schema, so with these three the client rebuilds the contract locally and `documents.query`
+ * never has to fetch it from DAPI — that fetch is proof-verified and costs seconds on mainnet. A later
+ * redeploy at another nonce fails the id comparison and is fetched once, so a stale pair here degrades to
+ * the old behaviour rather than reading the wrong contract.
  */
-export const contractDeploy: { owner: string, nonce: bigint } | null =
-  network === 'mainnet' ? null : { owner: '9m1QYXVRyUpg99PyVD6DcdffuMhsJfgwLDxTeAg6PxDj', nonce: 9n }
+export const contractDeploy: { owner: string, nonce: bigint } =
+  network === 'mainnet'
+    // Mainnet's v1, created 2026-12-14 at identity nonce 4
+    ? { owner: 'BjixEUbqeUZK7BRdqtLgjzwFBovx4BRwS2iwhMriiYqp', nonce: 4n }
+    : { owner: '9m1QYXVRyUpg99PyVD6DcdffuMhsJfgwLDxTeAg6PxDj', nonce: 9n }
 
 /** Custom DAPI addresses from Settings, with a scheme added; empty means the SDK's default seeds */
 export function dapiEndpoints (): string[] {

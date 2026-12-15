@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { Input } from 'dash-ui-kit/react'
 import { useState, type ReactNode } from 'react'
 import { backend } from '../../data'
@@ -5,7 +6,7 @@ import { createTestVotes } from '../../data/mock/mockBackend'
 import type { PoolState } from '../../data/queries'
 import { useProposalSentiment, useProposals, useVotes, useWrite } from '../../hooks/data'
 import { HOSTING_VOTING_ADDRESS } from '../../hosting'
-import { blocksToDuration, formatDash, relativeTime } from '../../lib/format'
+import { blocksToDuration, formatDash, pluralize, relativeTime } from '../../lib/format'
 import { useNetwork } from '../../lib/network'
 import type { Join, Vote, VoteOutcome } from '../../lib/types'
 import type { DashscanProposal } from '../../data/dashscan'
@@ -151,8 +152,11 @@ function VoteForm ({ poolId, latest, proposals, members }: {
 }): ReactNode {
   const { activeIdentity } = useWallet()
   const { notify } = useToast()
+  const client = useQueryClient()
   const [hash, setHash] = useState('')
-  const [picked, setPicked] = useState<VoteOutcome | null>(null)
+  // Choices picked but not published yet, keyed by proposal hash: one round, one button for all of them
+  const [pending, setPending] = useState<Record<string, VoteOutcome>>({})
+  const [progress, setProgress] = useState<{ done: number, total: number } | null>(null)
   const [group, setGroup] = useState<'all' | 'pool'>('all')
   const normalized = hash.trim().toLowerCase()
   const valid = isProposalHash(normalized)
@@ -161,7 +165,6 @@ function VoteForm ({ poolId, latest, proposals, members }: {
   const nowSeconds = Math.floor(Date.now() / 1000)
   const phase = proposal == null ? null : proposalPhase(proposal.startEpoch, proposal.endEpoch, nowSeconds)
   const mine = valid ? latest.find(v => v.ownerId === activeIdentity && v.proposalHash === normalized) ?? null : null
-  const outcome = picked ?? mine?.outcome ?? null
   // The index is the only list of proposals: when it answers and does not know this hash, the hash is wrong
   const unknown = valid && indexRead && proposal == null
 
@@ -169,16 +172,50 @@ function VoteForm ({ poolId, latest, proposals, members }: {
   const ordered = proposals == null ? [] : orderProposals(proposals, nowSeconds)
   const listed = group === 'pool' ? ordered.filter(p => poolHashes.has(p.hash.toLowerCase())) : ordered
 
-  const submit = useWrite(async () => {
-    if (activeIdentity == null) throw new Error('Connect your identity first')
-    if (outcome == null) throw new Error('Pick a choice first')
-    return await backend.platform.createVote(activeIdentity, { poolId, proposalHash: normalized, outcome })
-  })
-
-  const choose = (next: string): void => {
-    setHash(next)
-    setPicked(null)
+  const nameOf = (proposalHash: string): string => {
+    const named = (proposals ?? []).find(candidate => candidate.hash.toLowerCase() === proposalHash)
+    return named == null ? `${proposalHash.slice(0, 8)}…` : proposalLabel(named)
   }
+  /** The member's own latest choice — what a pending change replaces */
+  const recorded = (proposalHash: string): VoteOutcome | null =>
+    latest.find(v => v.ownerId === activeIdentity && v.proposalHash === proposalHash)?.outcome ?? null
+  const shown = (proposalHash: string): VoteOutcome | null => pending[proposalHash] ?? recorded(proposalHash)
+  const ready = Object.entries(pending).map(([proposalHash, outcome]) => ({ proposalHash, outcome }))
+
+  /** Clicking the value already recorded clears the change instead of publishing a duplicate */
+  const setChoice = (proposalHash: string, outcome: VoteOutcome): void => {
+    setPending(prev => {
+      const next = { ...prev }
+      if (recorded(proposalHash) === outcome || next[proposalHash] === outcome) delete next[proposalHash]
+      else next[proposalHash] = outcome
+      return next
+    })
+  }
+
+  // Platform takes one document per state transition, so the round goes out one choice after another;
+  // a failure leaves the rest pending, so the round can be finished from where it stopped
+  const record = useWrite(async (entries: Array<{ proposalHash: string, outcome: VoteOutcome }>) => {
+    if (activeIdentity == null) throw new Error('Connect your identity first')
+    let done = 0
+    for (const entry of entries) {
+      setProgress({ done, total: entries.length })
+      try {
+        await backend.platform.createVote(activeIdentity, { poolId, proposalHash: entry.proposalHash, outcome: entry.outcome })
+      } catch (e) {
+        if (done > 0) await client.invalidateQueries()
+        throw new Error(done === 0
+          ? `Nothing was recorded — ${nameOf(entry.proposalHash)}: ${errorMessage(e)}`
+          : `${done} of ${entries.length} recorded, then ${nameOf(entry.proposalHash)} failed: ${errorMessage(e)}`)
+      }
+      done += 1
+      setPending(prev => {
+        const next = { ...prev }
+        delete next[entry.proposalHash]
+        return next
+      })
+    }
+    return done
+  })
 
   return (
     <div className='flex flex-col gap-3 rounded-2xl border border-line/70 p-4'>
@@ -194,38 +231,35 @@ function VoteForm ({ poolId, latest, proposals, members }: {
           </div>
           <ul className='flex max-h-56 flex-col overflow-y-auto rounded-xl border border-line/60'>
             {listed.map(candidate => {
+              const candidateHash = candidate.hash.toLowerCase()
               const candidatePhase = proposalPhase(candidate.startEpoch, candidate.endEpoch, nowSeconds)
-              const selected = candidate.hash.toLowerCase() === normalized
+              const selected = candidateHash === normalized
               // Where this pool already stands: its members' latest choices, weighted by stake
-              const poolChoices = latest.filter(vote => vote.proposalHash === candidate.hash.toLowerCase())
+              const poolChoices = latest.filter(vote => vote.proposalHash === candidateHash)
               const poolOutcome = poolChoices.length === 0 ? null : tally(poolChoices, members)
               return (
-                <li key={candidate.hash}>
-                  <button
-                    type='button'
-                    onClick={() => choose(candidate.hash)}
-                    aria-pressed={selected}
-                    className={cn(
-                      'flex w-full items-center justify-between gap-3 px-3 py-2 text-left transition-colors',
-                      selected ? 'bg-brand-soft' : 'hover:bg-surface-2'
-                    )}
-                  >
-                    <span className='flex min-w-0 flex-col gap-0.5'>
+                <li key={candidate.hash} className={cn('border-b border-line/40 last:border-b-0', selected && 'bg-brand-soft')}>
+                  <div className='flex items-center justify-between gap-3 px-3 py-2'>
+                    <button
+                      type='button'
+                      onClick={() => setHash(candidate.hash)}
+                      aria-pressed={selected}
+                      className='flex min-w-0 flex-1 flex-col gap-0.5 text-left'
+                    >
                       <span className='w-full truncate text-small font-semibold'>{proposalLabel(candidate)}</span>
                       <span className='text-tag text-muted'>
-                        {candidate.hash.slice(0, 8)}… · {phaseLabel(candidate, candidatePhase)}
+                        {candidate.hash.slice(0, 8)}… · {phaseLabel(candidate, candidatePhase)} ·{' '}
+                        <span title={poolOutcome == null ? 'No member of this pool has chosen on this proposal' : 'This pool’s current stake-weighted outcome'}>
+                          {poolOutcome == null ? 'No pool choice' : `Pool ${outcomeLabel(poolOutcome)}`}
+                        </span>
                       </span>
-                    </span>
-                    <span
-                      className={cn(
-                        'shrink-0 rounded-full px-2 py-0.5 text-tag font-bold',
-                        poolOutcome == null ? 'bg-surface text-muted' : 'bg-surface-2 text-fg'
-                      )}
-                      title={poolOutcome == null ? 'No member of this pool has chosen on this proposal' : 'This pool’s current stake-weighted outcome'}
-                    >
-                      {poolOutcome == null ? 'No pool choice' : `Pool ${outcomeLabel(poolOutcome)}`}
-                    </span>
-                  </button>
+                    </button>
+                    <OutcomeButtons
+                      value={shown(candidateHash)}
+                      onChange={outcome => setChoice(candidateHash, outcome)}
+                      label={`Your choice on ${proposalLabel(candidate)}`}
+                    />
+                  </div>
                 </li>
               )
             })}
@@ -248,7 +282,7 @@ function VoteForm ({ poolId, latest, proposals, members }: {
       <Input
         id='vote-proposal'
         value={hash}
-        onChange={e => { setHash(e.target.value); setPicked(null) }}
+        onChange={e => setHash(e.target.value)}
         placeholder='Proposal hash (64 hex characters), or pick one above'
         spellCheck={false}
         aria-label='Proposal hash'
@@ -274,36 +308,59 @@ function VoteForm ({ poolId, latest, proposals, members }: {
         </div>
       )}
 
-      <div className='flex gap-2' role='radiogroup' aria-label='Choice'>
-        {OUTCOMES.map(o => (
-          <button
-            key={o.value}
-            type='button'
-            role='radio'
-            aria-checked={outcome === o.value}
-            onClick={() => setPicked(o.value)}
-            className={cn(
-              'rounded-full border px-3 py-1 text-tag font-bold',
-              outcome === o.value ? 'border-brand-ink text-brand-ink' : 'border-line text-muted hover:text-fg'
-            )}
-          >
-            {o.label}
-          </button>
-        ))}
-      </div>
+      {valid && !unknown && (
+        <div className='flex flex-wrap items-center gap-2'>
+          <span className='text-small font-bold'>Your choice</span>
+          <OutcomeButtons value={shown(normalized)} onChange={outcome => setChoice(normalized, outcome)} label='Your choice on this proposal' />
+          {mine != null && <span className='text-tag text-muted'>Recorded: {outcomeLabel(mine.outcome)}</span>}
+        </div>
+      )}
       <div className='flex items-center justify-between gap-3'>
         <span className='text-tag text-muted'>
-          {mine != null ? `Your current choice: ${outcomeLabel(mine.outcome)}. Publishing again replaces it.` : 'Choices are public and permanent; the latest one counts.'}
+          {ready.length > 0
+            ? `${pluralize(ready.length, 'choice')} ready — the wallet asks once per proposal.`
+            : 'Choices are public and permanent; the latest one counts.'}
         </span>
         <Button
           size='sm'
           colorScheme='brand'
-          disabled={!valid || unknown || outcome == null || submit.isPending}
-          onClick={() => submit.mutate(undefined, { onSuccess: () => { notify('Choice recorded'); setPicked(null) }, onError: e => notify(errorMessage(e), 'error') })}
+          disabled={ready.length === 0 || record.isPending}
+          onClick={() => record.mutate(ready, {
+            onSuccess: count => { notify(`${pluralize(count, 'choice')} recorded`); setProgress(null) },
+            onError: e => { notify(errorMessage(e), 'error'); setProgress(null) }
+          })}
         >
-          {mine != null ? 'Update choice' : 'Record choice'}
+          {record.isPending && progress != null
+            ? `Recording ${Math.min(progress.done + 1, progress.total)} of ${progress.total}…`
+            : ready.length > 1 ? `Record ${ready.length} choices` : 'Record choice'}
         </Button>
       </div>
     </div>
+  )
+}
+
+/** A row's YES / NO / ABSTAIN buttons — the round is published once, from the form's own button */
+function OutcomeButtons ({ value, onChange, label }: {
+  value: VoteOutcome | null
+  onChange: (outcome: VoteOutcome) => void
+  label: string
+}): ReactNode {
+  return (
+    <span role='group' aria-label={label} className='flex shrink-0 gap-1'>
+      {OUTCOMES.map(o => (
+        <button
+          key={o.value}
+          type='button'
+          aria-pressed={value === o.value}
+          onClick={() => onChange(o.value)}
+          className={cn(
+            'rounded-full border px-2 py-0.5 text-tag font-bold transition-colors',
+            value === o.value ? 'border-brand-ink bg-brand-soft text-brand-ink' : 'border-line text-muted hover:border-brand/60 hover:text-fg'
+          )}
+        >
+          {o.label}
+        </button>
+      ))}
+    </span>
   )
 }

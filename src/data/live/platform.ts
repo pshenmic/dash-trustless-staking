@@ -180,18 +180,15 @@ export function createLivePlatform (sdk: DashPlatformSDK, contract: ContractSour
   type Decoded<T extends DocumentType> = ReturnType<typeof decoders[T]>
 
   // Built from the generation's schema at init, so queries skip the getDataContract round-trip entirely.
-  // The id is deterministic in owner + creation nonce; a contract built at another nonce (generation 2
-  // was created with the identity nonce, not 1) falls back to fetching it once, and so does a network
-  // whose contract is not deployed yet (no owner/nonce to derive from).
+  // The id is deterministic in owner + creation nonce, so a build whose VITE_CONTRACT_ID names a contract
+  // created at another nonce — or a later redeploy — fails the comparison below and is fetched once.
   // Through the SDK rather than `new DataContractWASM`: the SDK recognises its own instances, so no
   // second dpp copy can make `documents.query` take this contract for an identifier.
-  const localContract = contractDeploy == null
-    ? null
-    : sdk.dataContracts.create(contractDeploy.owner, contractDeploy.nonce, contract.schema as never, true)
-  if (localContract != null) localContract.version = contract.deployedVersion
+  const localContract = sdk.dataContracts.create(contractDeploy.owner, contractDeploy.nonce, contract.schema as never, true)
+  localContract.version = contract.deployedVersion
   let fetched: Promise<DataContract> | null = null
   const dataContract = async (): Promise<DataContract> =>
-    localContract != null && localContract.id.base58() === contract.contractId
+    localContract.id.base58() === contract.contractId
       ? localContract
       : await (fetched ??= sdk.dataContracts.getDataContractByIdentifier(contract.contractId))
 

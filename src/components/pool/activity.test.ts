@@ -10,6 +10,8 @@ const member = (ownerId: string): Join => ({
 })
 const vote = (ownerId: string, outcome: 1 | 2 | 3, createdAt: number): Vote =>
   ({ id: `v-${ownerId}-${createdAt}`, ownerId, createdAt, poolId: 'pool', proposalHash: PROP, outcome })
+const voteOn = (proposalHash: string, ownerId: string, outcome: 1 | 2 | 3, createdAt: number): Vote =>
+  ({ id: `v-${ownerId}-${proposalHash}-${createdAt}`, ownerId, createdAt, poolId: 'pool', proposalHash, outcome })
 
 describe('voteEvents', () => {
   const members = [member('A'), member('B')]
@@ -28,6 +30,33 @@ describe('voteEvents', () => {
   })
   test('empty votes is empty', () => {
     expect(voteEvents([], members)).toEqual([])
+  })
+
+  // A member who records choices on the whole list in one sitting must not get one line per proposal
+  test('choices recorded in one sitting are one line with its tally', () => {
+    const events = voteEvents([
+      voteOn('a'.repeat(64), 'A', 1, 1000),
+      voteOn('b'.repeat(64), 'A', 2, 2000),
+      voteOn('c'.repeat(64), 'A', 3, 3000)
+    ], members)
+    expect(events).toEqual([{ at: 3000, who: 'A', text: 'recorded choices on 3 proposals — 1 yes · 1 no · 1 abstain', tone: 'mint' }])
+  })
+  test('one outcome across a round names it once', () => {
+    const events = voteEvents([voteOn('a'.repeat(64), 'A', 1, 1000), voteOn('b'.repeat(64), 'A', 1, 2000)], members)
+    expect(events.map(e => e.text)).toEqual(['recorded YES on 2 proposals'])
+  })
+  test('a pause starts a new round', () => {
+    const events = voteEvents([voteOn('a'.repeat(64), 'A', 1, 0), voteOn('b'.repeat(64), 'A', 2, 6 * 60_000)], members)
+    expect(events).toHaveLength(2)
+    expect(events[0].text).toBe(`recorded YES on proposal ${'a'.repeat(64).slice(0, 8)}…`)
+  })
+  test('each member has their own round, in time order', () => {
+    const events = voteEvents([
+      voteOn('a'.repeat(64), 'B', 2, 2000),
+      voteOn('b'.repeat(64), 'A', 1, 1000),
+      voteOn('c'.repeat(64), 'A', 3, 1500)
+    ], members)
+    expect(events.map(e => [e.who, e.at])).toEqual([['A', 1500], ['B', 2000]])
   })
 })
 describe('poolEvents — join history', () => {

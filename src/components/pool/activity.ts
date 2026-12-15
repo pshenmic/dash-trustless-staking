@@ -1,5 +1,5 @@
 import type { PoolState } from '../../data/queries'
-import { formatDash } from '../../lib/format'
+import { formatDash, pluralize } from '../../lib/format'
 import type { Join, Pool, PoolMeta, Vote } from '../../lib/types'
 import { outcomeLabel } from '../../lib/voting'
 
@@ -12,14 +12,60 @@ export interface PoolEvent {
 }
 
 /**
- * Member vote choices as feed events. Members only (anyone can publish a vote naming any pool), and
- * every recorded choice gets a line — including superseded ones — so the feed is a chronological log.
+ * Choices recorded this close together, by one member, are one round: they were published from a
+ * single sitting. The feed carries one line per round so a member who records choices on every open
+ * proposal does not bury the chat under one line per proposal.
+ */
+const VOTE_ROUND_MS = 5 * 60_000
+
+function roundText (round: Vote[]): string {
+  const [first] = round
+  if (round.length === 1) return `recorded ${outcomeLabel(first.outcome)} on proposal ${first.proposalHash.slice(0, 8)}…`
+  const proposals = new Set(round.map(v => v.proposalHash)).size
+  const count = (outcome: Vote['outcome']): number => round.filter(v => v.outcome === outcome).length
+  if (count(first.outcome) === round.length) return `recorded ${outcomeLabel(first.outcome)} on ${pluralize(proposals, 'proposal')}`
+  const parts = [
+    count(1) === 0 ? null : `${count(1)} yes`,
+    count(2) === 0 ? null : `${count(2)} no`,
+    count(3) === 0 ? null : `${count(3)} abstain`
+  ].filter(part => part != null)
+  return `recorded choices on ${pluralize(proposals, 'proposal')} — ${parts.join(' · ')}`
+}
+
+/**
+ * Member vote choices as feed events. Members only (anyone can publish a vote naming any pool).
+ * Choices from one sitting are one line; a pause, or a second choice on a proposal already in the
+ * round, ends the round — a changed mind is its own act and keeps its own line, superseded or not.
  */
 export function voteEvents (votes: Vote[], members: Join[]): PoolEvent[] {
   const memberIds = new Set(members.map(m => m.ownerId))
-  return votes
-    .filter(v => memberIds.has(v.ownerId))
-    .map(v => ({ at: v.createdAt, who: v.ownerId, text: `recorded ${outcomeLabel(v.outcome)} on proposal ${v.proposalHash.slice(0, 8)}…`, tone: 'mint' as const }))
+  const byMember = new Map<string, Vote[]>()
+  for (const vote of votes) {
+    if (!memberIds.has(vote.ownerId)) continue
+    const list = byMember.get(vote.ownerId) ?? []
+    list.push(vote)
+    byMember.set(vote.ownerId, list)
+  }
+
+  const events: PoolEvent[] = []
+  for (const [ownerId, list] of byMember) {
+    list.sort((a, b) => a.createdAt - b.createdAt)
+    let round: Vote[] = []
+    const flush = (): void => {
+      if (round.length === 0) return
+      // The line sits where the round finished, so it reads after the choices it summarises
+      events.push({ at: round[round.length - 1].createdAt, who: ownerId, text: roundText(round), tone: 'mint' })
+      round = []
+    }
+    for (const vote of list) {
+      const previous = round[round.length - 1]
+      const repeated = round.some(v => v.proposalHash === vote.proposalHash)
+      if (previous != null && (repeated || vote.createdAt - previous.createdAt > VOTE_ROUND_MS)) flush()
+      round.push(vote)
+    }
+    flush()
+  }
+  return events.sort((a, b) => (a.at ?? 0) - (b.at ?? 0))
 }
 
 /**
