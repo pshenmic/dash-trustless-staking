@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { Input } from 'dash-ui-kit/react'
+import { Dialog, Input } from 'dash-ui-kit/react'
 import { useState, type ReactNode } from 'react'
 import { backend } from '../../data'
 import { createTestVotes } from '../../data/mock/mockBackend'
@@ -75,7 +75,7 @@ export function GovernanceTab ({ state }: { state: PoolState }): ReactNode {
       {role.myMember != null && <VoteForm poolId={state.pool.id} latest={latest} proposals={proposals} members={members} />}
 
       {byProposal.size === 0 && (
-        <EmptyState title='No choices yet'>Pick a proposal from the list above, or paste its hash — proposals are found by the choices members record.</EmptyState>
+        <EmptyState title='No choices yet'>Choose a proposal above, or paste its hash — proposals are found by the choices members record.</EmptyState>
       )}
 
       {[...byProposal.entries()].map(([hash, choices]) => {
@@ -158,6 +158,9 @@ function VoteForm ({ poolId, latest, proposals, members }: {
   const [pending, setPending] = useState<Record<string, VoteOutcome>>({})
   const [progress, setProgress] = useState<{ done: number, total: number } | null>(null)
   const [group, setGroup] = useState<'all' | 'pool'>('all')
+  // The index is long, so it lives in a dialog; the form keeps only what has been chosen
+  const [listOpen, setListOpen] = useState(false)
+  const [openHash, setOpenHash] = useState<string | null>(null)
   const normalized = hash.trim().toLowerCase()
   const valid = isProposalHash(normalized)
   const indexRead = proposals != null
@@ -222,54 +225,25 @@ function VoteForm ({ poolId, latest, proposals, members }: {
       <span className='text-small font-bold'>Record your choice</span>
 
       {indexRead && proposals.length > 0 && (
-        <>
-          <div className='flex flex-wrap items-center gap-2'>
-            <Chip active={group === 'all'} onClick={() => setGroup('all')}>All proposals · {ordered.length}</Chip>
-            <Chip active={group === 'pool'} onClick={() => setGroup('pool')}>
-              Voted by this pool · {ordered.filter(p => poolHashes.has(p.hash.toLowerCase())).length}
-            </Chip>
-          </div>
-          <ul className='flex max-h-56 flex-col overflow-y-auto rounded-xl border border-line/60'>
-            {listed.map(candidate => {
-              const candidateHash = candidate.hash.toLowerCase()
-              const candidatePhase = proposalPhase(candidate.startEpoch, candidate.endEpoch, nowSeconds)
-              const selected = candidateHash === normalized
-              // Where this pool already stands: its members' latest choices, weighted by stake
-              const poolChoices = latest.filter(vote => vote.proposalHash === candidateHash)
-              const poolOutcome = poolChoices.length === 0 ? null : tally(poolChoices, members)
-              return (
-                <li key={candidate.hash} className={cn('border-b border-line/40 last:border-b-0', selected && 'bg-brand-soft')}>
-                  <div className='flex items-center justify-between gap-3 px-3 py-2'>
-                    <button
-                      type='button'
-                      onClick={() => setHash(candidate.hash)}
-                      aria-pressed={selected}
-                      className='flex min-w-0 flex-1 flex-col gap-0.5 text-left'
-                    >
-                      <span className='w-full truncate text-small font-semibold'>{proposalLabel(candidate)}</span>
-                      <span className='text-tag text-muted'>
-                        {candidate.hash.slice(0, 8)}… · {phaseLabel(candidate, candidatePhase)} ·{' '}
-                        <span title={poolOutcome == null ? 'No member of this pool has chosen on this proposal' : 'This pool’s current stake-weighted outcome'}>
-                          {poolOutcome == null ? 'No pool choice' : `Pool ${outcomeLabel(poolOutcome)}`}
-                        </span>
-                      </span>
-                    </button>
-                    <OutcomeButtons
-                      value={shown(candidateHash)}
-                      onChange={outcome => setChoice(candidateHash, outcome)}
-                      label={`Your choice on ${proposalLabel(candidate)}`}
-                    />
-                  </div>
-                </li>
-              )
-            })}
-            {listed.length === 0 && (
-              <li className='px-3 py-3 text-small text-muted'>
-                {group === 'pool' ? 'This pool has not voted on any of the listed proposals.' : 'The index lists no proposals.'}
-              </li>
-            )}
-          </ul>
-        </>
+        <div className='flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line/60 px-3 py-2'>
+          <span className='text-small text-muted'>
+            {ready.length > 0 ? `${pluralize(ready.length, 'proposal')} chosen` : 'No proposal chosen yet'}
+          </span>
+          <Button size='sm' colorScheme='brand' variant='outline' onClick={() => setListOpen(true)}>
+            {ready.length > 0 ? 'Change choices' : 'Choose proposals'}
+          </Button>
+        </div>
+      )}
+
+      {ready.length > 0 && (
+        <ul className='flex flex-col divide-y divide-line/50 rounded-xl border border-line/60'>
+          {ready.map(entry => (
+            <li key={entry.proposalHash} className='flex items-center justify-between gap-3 px-3 py-1.5 text-small'>
+              <span className='min-w-0 truncate'>{nameOf(entry.proposalHash)}</span>
+              <span className={cn('shrink-0 font-bold', OUTCOME_INK[entry.outcome])}>{outcomeLabel(entry.outcome)}</span>
+            </li>
+          ))}
+        </ul>
       )}
 
       {proposals === null && (
@@ -283,7 +257,7 @@ function VoteForm ({ poolId, latest, proposals, members }: {
         id='vote-proposal'
         value={hash}
         onChange={e => setHash(e.target.value)}
-        placeholder='Proposal hash (64 hex characters), or pick one above'
+        placeholder='Proposal hash (64 hex characters)'
         spellCheck={false}
         aria-label='Proposal hash'
       />
@@ -335,7 +309,176 @@ function VoteForm ({ poolId, latest, proposals, members }: {
             : ready.length > 1 ? `Record ${ready.length} choices` : 'Record choice'}
         </Button>
       </div>
+
+      <ProposalPicker
+        open={listOpen}
+        onOpenChange={setListOpen}
+        ordered={ordered}
+        listed={listed}
+        group={group}
+        setGroup={setGroup}
+        poolHashes={poolHashes}
+        nowSeconds={nowSeconds}
+        latest={latest}
+        members={members}
+        shown={shown}
+        setChoice={setChoice}
+        ready={ready}
+        openHash={openHash}
+        setOpenHash={setOpenHash}
+        onClear={() => setPending({})}
+      />
     </div>
+  )
+}
+
+/** One colour per choice, so a row's state is readable without reading the words */
+const OUTCOME_STYLES: Record<VoteOutcome, { active: string, dot: string }> = {
+  1: { active: 'border-mint/70 bg-mint-soft text-mint-ink', dot: 'bg-mint' },
+  2: { active: 'border-red/40 bg-red-soft text-red-ink', dot: 'bg-red' },
+  3: { active: 'border-fg/30 bg-surface-2 text-fg', dot: 'bg-muted' }
+}
+
+const PHASE_DOT: Record<ProposalPhase, string> = {
+  open: 'bg-mint',
+  upcoming: 'bg-brand',
+  ended: 'bg-orange'
+}
+
+const OUTCOME_INK: Record<VoteOutcome, string> = { 1: 'text-mint-ink', 2: 'text-red-ink', 3: 'text-fg' }
+
+function Chevron ({ className }: { className?: string }): ReactNode {
+  return (
+    <svg viewBox='0 0 20 20' className={className} aria-hidden fill='none' stroke='currentColor' strokeWidth='2' strokeLinecap='round' strokeLinejoin='round'>
+      <path d='M8 5l5 5-5 5' />
+    </svg>
+  )
+}
+
+/** The whole proposal index in a dialog: each row is readable in full, and expanding one adds its tally */
+function ProposalPicker ({ open, onOpenChange, ordered, listed, group, setGroup, poolHashes, nowSeconds, latest, members, shown, setChoice, ready, openHash, setOpenHash, onClear }: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  ordered: DashscanProposal[]
+  listed: DashscanProposal[]
+  group: 'all' | 'pool'
+  setGroup: (group: 'all' | 'pool') => void
+  poolHashes: Set<string>
+  nowSeconds: number
+  latest: Vote[]
+  members: Join[]
+  shown: (proposalHash: string) => VoteOutcome | null
+  setChoice: (proposalHash: string, outcome: VoteOutcome) => void
+  ready: Array<{ proposalHash: string, outcome: VoteOutcome }>
+  openHash: string | null
+  setOpenHash: (proposalHash: string | null) => void
+  onClear: () => void
+}): ReactNode {
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title='Choose proposals'
+      maxWidth='2xl'
+      horizontalMargin={12}
+      className='max-h-[92dvh] !rounded-3xl dark:!border-line dark:!bg-surface'
+    >
+      <div className='flex flex-col gap-3'>
+        <div className='flex flex-wrap items-center gap-2'>
+          <Chip active={group === 'all'} onClick={() => setGroup('all')}>All proposals · {ordered.length}</Chip>
+          <Chip active={group === 'pool'} onClick={() => setGroup('pool')}>
+            Voted by this pool · {ordered.filter(p => poolHashes.has(p.hash.toLowerCase())).length}
+          </Chip>
+        </div>
+        <p className='text-tag text-muted'>
+          Open a proposal to read its full hash, the network tally and how the other pools lean.
+        </p>
+
+        <ul className='flex max-h-[58dvh] flex-col gap-1.5 overflow-y-auto overscroll-contain pr-1'>
+          {listed.map(candidate => {
+            const candidateHash = candidate.hash.toLowerCase()
+            const candidatePhase = proposalPhase(candidate.startEpoch, candidate.endEpoch, nowSeconds)
+            const expanded = openHash === candidateHash
+            // A row you have just changed, not merely one you chose in an earlier round
+            const chosen = ready.some(entry => entry.proposalHash === candidateHash)
+            // Where this pool already stands: its members' latest choices, weighted by stake
+            const poolChoices = latest.filter(vote => vote.proposalHash === candidateHash)
+            const poolOutcome = poolChoices.length === 0 ? null : tally(poolChoices, members)
+            return (
+              <li
+                key={candidate.hash}
+                className={cn(
+                  'rounded-2xl border transition-colors',
+                  chosen || expanded ? 'border-brand/50 bg-brand-soft/50' : 'border-line/60 hover:border-line'
+                )}
+              >
+                <div className='flex items-start gap-2 p-3'>
+                  <button
+                    type='button'
+                    onClick={() => setOpenHash(expanded ? null : candidateHash)}
+                    aria-expanded={expanded}
+                    className='flex min-w-0 flex-1 items-start gap-1.5 text-left'
+                  >
+                    <Chevron className={cn('mt-0.5 size-4 shrink-0 text-muted transition-transform', expanded && 'rotate-90 text-brand-ink')} />
+                    <span className='flex min-w-0 flex-col gap-1'>
+                      <span className='text-small leading-5 font-bold break-words'>{proposalLabel(candidate)}</span>
+                      <span className='flex flex-wrap items-center gap-x-2 gap-y-1 text-tag text-muted'>
+                        <span className='inline-flex items-center gap-1.5'>
+                          <span className={cn('size-1.5 rounded-full', PHASE_DOT[candidatePhase])} aria-hidden />
+                          {phaseLabel(candidate, candidatePhase)}
+                        </span>
+                        <span aria-hidden>·</span>
+                        <span className='font-mono'>{candidateHash.slice(0, 8)}…</span>
+                        <span aria-hidden>·</span>
+                        <span
+                          className='inline-flex items-center gap-1.5'
+                          title={poolOutcome == null ? 'No member of this pool has chosen on this proposal' : 'This pool’s current stake-weighted outcome'}
+                        >
+                          <span className={cn('size-1.5 rounded-full', poolOutcome == null ? 'bg-line' : OUTCOME_STYLES[poolOutcome].dot)} aria-hidden />
+                          {poolOutcome == null ? 'No pool choice' : `Pool ${outcomeLabel(poolOutcome)}`}
+                        </span>
+                      </span>
+                    </span>
+                  </button>
+                  <OutcomeButtons
+                    value={shown(candidateHash)}
+                    onChange={outcome => setChoice(candidateHash, outcome)}
+                    label={`Your choice on ${proposalLabel(candidate)}`}
+                  />
+                </div>
+                {expanded && (
+                  <div className='mx-3 mb-3 flex flex-col gap-2 rounded-xl bg-surface-2/70 p-3'>
+                    <IdentifierValue value={candidate.hash} label='Proposal' />
+                    <span className='text-tag text-muted'>
+                      Network: {candidate.yesCount} yes · {candidate.noCount} no · {candidate.abstainCount} abstain
+                    </span>
+                    {candidatePhase === 'ended' && (
+                      <span className='text-tag text-orange-ink'>Voting on this proposal has closed; a new choice is unlikely to be counted.</span>
+                    )}
+                    <OtherPoolsLean proposalHash={candidate.hash} />
+                  </div>
+                )}
+              </li>
+            )
+          })}
+          {listed.length === 0 && (
+            <li className='px-1 py-6 text-center text-small text-muted'>
+              {group === 'pool' ? 'This pool has not voted on any of the listed proposals.' : 'The index lists no proposals.'}
+            </li>
+          )}
+        </ul>
+
+        <div className='flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-surface-2 px-3 py-2'>
+          <span className='text-tag font-semibold'>
+            {ready.length > 0 ? `${pluralize(ready.length, 'proposal')} chosen` : 'Nothing chosen yet'}
+          </span>
+          <div className='flex items-center gap-2'>
+            {ready.length > 0 && <Button size='sm' variant='outline' onClick={onClear}>Clear</Button>}
+            <Button size='sm' colorScheme='brand' onClick={() => onOpenChange(false)}>Done</Button>
+          </div>
+        </div>
+      </div>
+    </Dialog>
   )
 }
 
@@ -354,8 +497,8 @@ function OutcomeButtons ({ value, onChange, label }: {
           aria-pressed={value === o.value}
           onClick={() => onChange(o.value)}
           className={cn(
-            'rounded-full border px-2 py-0.5 text-tag font-bold transition-colors',
-            value === o.value ? 'border-brand-ink bg-brand-soft text-brand-ink' : 'border-line text-muted hover:border-brand/60 hover:text-fg'
+            'rounded-full border px-2.5 py-1 text-tag font-bold transition-colors',
+            value === o.value ? OUTCOME_STYLES[o.value].active : 'border-line text-muted hover:border-brand/60 hover:text-fg'
           )}
         >
           {o.label}
