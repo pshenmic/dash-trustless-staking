@@ -97,7 +97,11 @@ export function useHomeStats (): { stats: HomeStats | null, running: number | nu
       if (height == null) return null
       const entries = await Promise.all(operators.map(async key => await backend.chain.getMasternodeByOperatorKey(key)))
       return entries.filter(entry => entry != null && entry.isValid).length
-    }
+    },
+    // The list's full first diff takes seconds on mainnet, and a null height only means "not yet".
+    // Keep asking until it lands, or the tile keeps saying "syncing" long after the count is known.
+    // Once it has, the count is a local scan of the merged list, so the tile follows the stats poll.
+    refetchInterval: query => query.state.data == null ? 2_000 : 60_000
   })
   return {
     stats: stats.data ?? null,

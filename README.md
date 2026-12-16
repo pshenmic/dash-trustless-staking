@@ -149,7 +149,7 @@ no way for the creator to fill in the gap, and a spent input simply makes the br
 |---|---|
 | **Dash Core** | The exact console command (`protx shared_sign`, `signrawtransactionwithwallet`) with the hex to copy. |
 | **Private key** | Paste the WIF or hex key in the app and it signs in the tab: never stored, never sent, cleared after use. |
-| **Dash Desktop Wallet** | Not wired yet — the panel says so; sign in Dash Core or with a private key for now. |
+| **Dash Desktop Wallet** | Signs consents and the transaction inputs — needs [1.1.0-rc.1](https://github.com/pshenmic/dash-desktop-wallet/releases/tag/1.1.0-rc.1) or newer for shared masternodes. |
 
 Whatever the route, the app verifies what you paste: a consent must recover to your share owner key, a
 funding signature must verify against your inputs. The wallet decides what to sign; the dapp is

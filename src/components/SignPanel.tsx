@@ -20,6 +20,9 @@ import { Chip, CodeBlock, Field, KeyValue, KeyValueList, Notice } from './ui'
 type Kind = 'consent' | 'funding'
 type Method = 'core' | 'wallet' | 'key'
 
+/** Shared masternode signing landed in the desktop wallet's 1.1.0-rc.1 */
+const DASH_DESKTOP_WALLET_RELEASE = 'https://github.com/pshenmic/dash-desktop-wallet/releases/tag/1.1.0-rc.1'
+
 /**
  * Signing step for a lock member. The app never touches keys: it shows what to sign, the user
  * signs in their own wallet, pastes the result, and the app checks it before publishing.
@@ -213,8 +216,10 @@ export function SignPanel ({ kind, state, member, onFeeSignature }: { kind: Kind
 
       {method === 'wallet' && (
         <Notice tone='info' title='Signing from Dash Desktop Wallet'>
-          This is not wired yet. Once the wallet can sign {kind === 'consent' ? 'a consent digest' : 'transaction inputs'} it
-          will be a one-click link from here. For now, sign in the wallet or in Dash Core and paste the result below.
+          Shared masternode signing needs Dash Desktop Wallet{' '}
+          <a href={DASH_DESKTOP_WALLET_RELEASE} target='_blank' rel='noreferrer' className='font-bold text-brand-ink hover:underline'>1.1.0-rc.1</a>
+          {' '}or newer. Sign {kind === 'consent' ? 'your consent' : 'your inputs'} there, then paste the result below —
+          the app checks it the same way, whichever wallet signed.
         </Notice>
       )}
 
