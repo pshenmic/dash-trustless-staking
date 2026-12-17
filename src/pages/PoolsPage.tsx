@@ -66,7 +66,7 @@ export function PoolsPage (): ReactNode {
     enabled: isBlsPublicKey(keyQuery)
   })
 
-  // Archived pools stay readable but sink below everything else, whatever the chosen sort
+  // An archived pool is off the grid; only the hidden view can still hold one, so it sinks there
   const archivedLast = (a: PoolSummary, b: PoolSummary): number =>
     a.pool.archived === b.pool.archived ? 0 : a.pool.archived ? 1 : -1
 
@@ -77,11 +77,13 @@ export function PoolsPage (): ReactNode {
       const ids = new Set((byKey.data ?? []).map(p => p.id))
       return (data ?? [])
         .filter(s => ids.has(s.pool.id) && hidden.has(s.pool.id) === (filter === 'hidden'))
+        .filter(s => filter === 'hidden' || s.pool.archived !== true)
         .sort((a, b) => archivedLast(a, b) || order(a, b))
     }
     // The hidden view is the only place hidden pools appear, and it is the only way to bring one back
     return (data ?? [])
       .filter(s => hidden.has(s.pool.id) === (filter === 'hidden'))
+      .filter(s => filter === 'hidden' || s.pool.archived !== true)
       .filter(s => filter === 'hidden' || filter === 'all' || s.listStatus === filter)
       .filter(s => !noPenalty || s.pool.earlyPenalty === 0)
       .filter(s => q === '' || s.pool.name.toLowerCase().includes(q) || s.pool.description.toLowerCase().includes(q))
@@ -89,10 +91,10 @@ export function PoolsPage (): ReactNode {
   }, [data, filter, sort, view, tableSort, query, noPenalty, byKey.data, hidden])
 
   const counts = {
-    all: data?.filter(s => !hidden.has(s.pool.id)).length ?? 0,
+    all: data?.filter(s => !hidden.has(s.pool.id) && s.pool.archived !== true).length ?? 0,
     hidden: hidden.size,
-    NEW: data?.filter(s => !hidden.has(s.pool.id) && s.listStatus === 'NEW').length ?? 0,
-    LOCKED: data?.filter(s => !hidden.has(s.pool.id) && s.listStatus === 'LOCKED').length ?? 0
+    NEW: data?.filter(s => !hidden.has(s.pool.id) && s.pool.archived !== true && s.listStatus === 'NEW').length ?? 0,
+    LOCKED: data?.filter(s => !hidden.has(s.pool.id) && s.pool.archived !== true && s.listStatus === 'LOCKED').length ?? 0
   }
 
   return (
