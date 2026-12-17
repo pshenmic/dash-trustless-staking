@@ -10,6 +10,7 @@ import { randomBase58, randomHex, seededRandom } from '../data/mock/mockHash'
 import { useHostingOptions, useWrite } from '../hooks/data'
 import { buildHostingProvider, HOSTING_ENABLED, HOSTING_VOTING_ADDRESS } from '../hosting'
 import { COLLATERAL, MAX_ENTRY_FEE, MAX_EARLY_PERIOD_BLOCKS, MAX_SHARES, MIN_SHARES } from '../lib/consensus'
+import { addressPlaceholder } from '../lib/address'
 import { blocksToDuration, formatBasisPoints, formatDash, parseDash } from '../lib/format'
 import { poolDisplayName } from '../lib/poolName'
 import { memberFeeShares, isBlsPublicKey, validatePoolTerms, type PoolTermsInput } from '../lib/rules'
@@ -327,7 +328,7 @@ export function CreatePoolPage (): ReactNode {
                   )}
                   {(form.allowVoting === 'false' || HOSTING_VOTING_ADDRESS === '') && (
                     <Field label='Voting address' error={show('votingAddress')} hint='A P2PKH address whose key votes on governance proposals' htmlFor='pool-voting'>
-                      <Input id='pool-voting' value={form.votingAddress} onChange={e => set('votingAddress')(e.target.value)} placeholder={network === 'mainnet' ? 'X…' : 'y…'} spellCheck={false} />
+                      <Input id='pool-voting' value={form.votingAddress} onChange={e => set('votingAddress')(e.target.value)} placeholder={addressPlaceholder(network)} spellCheck={false} />
                     </Field>
                   )}
                   <Field label='Operator fee' error={show('operatorReward')} hint='Your cut of each masternode reward, before members are paid' htmlFor='pool-reward'>
@@ -423,7 +424,7 @@ export function CreatePoolPage (): ReactNode {
                       hint='Receives the entry fees. It must be an address whose key you control.'
                       htmlFor='pool-entry-fee-address'
                     >
-                      <Input id='pool-entry-fee-address' value={form.entryFeeAddress} onChange={e => set('entryFeeAddress')(e.target.value)} placeholder={network === 'mainnet' ? 'X…' : 'y…'} />
+                      <Input id='pool-entry-fee-address' value={form.entryFeeAddress} onChange={e => set('entryFeeAddress')(e.target.value)} placeholder={addressPlaceholder(network)} />
                     </Field>
                     <Notice tone='info' title='Entry fee'>
                       Every share pays {formatDash(terms.entryFee)} on top of its amount, including your own if you take one.

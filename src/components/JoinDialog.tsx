@@ -5,7 +5,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { backend } from '../data'
 import { fetchAddressUtxos, dashscanHost } from '../data/dashscan'
 import { fetchSpentOutpoints } from '../data/queries'
-import { decodeAddress } from '../lib/address'
+import { addressPlaceholder, decodeAddress } from '../lib/address'
 import { mockRegisterOutput } from '../data/mock/mockBackend'
 import { randomBase58, randomHex, seededRandom } from '../data/mock/mockHash'
 import { useWrite } from '../hooks/data'
@@ -197,15 +197,15 @@ export function JoinDialog ({ pool, open, onOpenChange, initial = null }: Props)
         </Field>
 
         <Field label='Share owner address' error={show('ownerAddress')} hint='A new P2PKH address from your wallet. Its key signs your consent and, later, a dissolution.' htmlFor='join-owner'>
-          <Input id='join-owner' value={fields.ownerAddress} onChange={set('ownerAddress')} placeholder='y…' spellCheck={false} />
+          <Input id='join-owner' value={fields.ownerAddress} onChange={set('ownerAddress')} placeholder={addressPlaceholder(network)} spellCheck={false} />
         </Field>
 
         <Field label='Refund address' error={show('refundAddress')} hint='Where your principal returns when the masternode dissolves. It can never change.' htmlFor='join-refund'>
-          <Input id='join-refund' value={fields.refundAddress} onChange={set('refundAddress')} placeholder='y… (a cold wallet is a good choice)' spellCheck={false} />
+          <Input id='join-refund' value={fields.refundAddress} onChange={set('refundAddress')} placeholder={`${addressPlaceholder(network)} (a cold wallet is a good choice)`} spellCheck={false} />
         </Field>
 
         <Field label='Reward address' optional error={show('rewardAddress')} hint='Where your share of the rewards goes. Defaults to the refund address.' htmlFor='join-reward'>
-          <Input id='join-reward' value={fields.rewardAddress} onChange={set('rewardAddress')} placeholder='y…' spellCheck={false} />
+          <Input id='join-reward' value={fields.rewardAddress} onChange={set('rewardAddress')} placeholder={addressPlaceholder(network)} spellCheck={false} />
         </Field>
 
         {backend.mode === 'live' && (
@@ -223,7 +223,7 @@ export function JoinDialog ({ pool, open, onOpenChange, initial = null }: Props)
                     id='join-find'
                     value={findAddress}
                     onChange={e => { setFindAddress(e.target.value); setFindError(null); setFindNote(null) }}
-                    placeholder={network === 'mainnet' ? 'X…' : 'y…'}
+                    placeholder={addressPlaceholder(network)}
                     spellCheck={false}
                   />
                 </div>
@@ -281,7 +281,7 @@ export function JoinDialog ({ pool, open, onOpenChange, initial = null }: Props)
         )}
 
         <Field label='Change address' error={show('changeAddress')} hint={`Receives whatever your UTXOs hold beyond your amount${creatorPays ? '' : ' and fee'}${entryFee > 0 ? ' and entry fee' : ''}.`} htmlFor='join-change'>
-          <Input id='join-change' value={fields.changeAddress} onChange={set('changeAddress')} placeholder='y…' spellCheck={false} />
+          <Input id='join-change' value={fields.changeAddress} onChange={set('changeAddress')} placeholder={addressPlaceholder(network)} spellCheck={false} />
         </Field>
 
         {pool.earlyPenalty === 0 && (

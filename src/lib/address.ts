@@ -12,6 +12,11 @@ const VERSIONS: Record<Network, { p2pkh: number, p2sh: number }> = {
   testnet: { p2pkh: 140, p2sh: 19 }
 }
 
+/** What an empty address field hints at: a mainnet address starts with X, a testnet one with y */
+export function addressPlaceholder (network: Network): string {
+  return network === 'mainnet' ? 'X…' : 'y…'
+}
+
 export type AddressType = 'p2pkh' | 'p2sh'
 
 export interface DecodedAddress {

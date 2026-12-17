@@ -14,7 +14,7 @@ import { joinHistory } from '../../lib/joins'
 import { earnedForPayee } from '../../lib/staker'
 import { lockEntryOf, packingProblems } from '../../lib/lockEntries'
 import { useNetwork } from '../../lib/network'
-import { decodeAddress } from '../../lib/address'
+import { addressPlaceholder, decodeAddress } from '../../lib/address'
 import { explorerAddressUrl, explorerTransactionUrl } from '../../lib/explorer'
 import { onchainOwnerProblems, rewardSharePercent, selectionProblems, shareOwnerConflicts, shareProblems, spentProblems } from '../../lib/rules'
 import { useSettings } from '../../lib/settings'
@@ -513,7 +513,7 @@ function LockSelector ({ state, relock = false, onCancel, onPublished }: { state
           <button type='button' onClick={() => setFeeUtxos(list => [...list, ''])} className='self-start text-small font-bold text-brand-ink hover:underline'>+ Add fee UTXO</button>
           <label className='flex flex-col gap-1'>
             <span className='text-small font-bold'>Fee change address</span>
-            <Input value={feeChangeAddress} onChange={e => setFeeChangeAddress(e.target.value)} placeholder='y…' spellCheck={false} />
+            <Input value={feeChangeAddress} onChange={e => setFeeChangeAddress(e.target.value)} placeholder={addressPlaceholder(network)} spellCheck={false} />
             <span className='text-small text-muted'>Where the fee input’s change goes. Required when the UTXO is larger than the fee.</span>
           </label>
         </div>
