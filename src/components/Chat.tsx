@@ -1,8 +1,9 @@
-import { Textarea } from 'dash-ui-kit/react'
 import { Button } from './Button'
+import { EmojiPicker } from './EmojiPicker'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { backend } from '../data'
 import { useMessages, useWrite } from '../hooks/data'
+import { insertEmoji } from '../lib/emojis'
 import { formatDateTime, relativeTime } from '../lib/format'
 import { compareFeed } from '../lib/timeline'
 import { useWallet } from '../wallet/WalletContext'
@@ -113,10 +114,11 @@ export function ChatMessages ({ messages, events = [], loading, highlight = [], 
   )
 }
 
-/** Message box with a send button and a one-line note about who can read the message */
+/** Message box with an emoji picker, a send button and a one-line note about who can read the message */
 export function ChatComposer ({ onSend, note }: { onSend: (text: string) => Promise<unknown>, note: string }): ReactNode {
   const { notify } = useToast()
   const [text, setText] = useState('')
+  const boxRef = useRef<HTMLTextAreaElement>(null)
   const send = useWrite(onSend)
 
   const submit = (): void => {
@@ -128,21 +130,35 @@ export function ChatComposer ({ onSend, note }: { onSend: (text: string) => Prom
     })
   }
 
+  const insert = (emoji: string): void => {
+    const box = boxRef.current
+    const next = insertEmoji(text, emoji, box?.selectionStart ?? text.length, box?.selectionEnd ?? text.length, MAX_LENGTH)
+    setText(next.text)
+    requestAnimationFrame(() => {
+      box?.focus()
+      box?.setSelectionRange(next.caret, next.caret)
+    })
+  }
+
   return (
-    <div className='flex flex-col gap-2'>
-      <Textarea
+    <div className='relative flex flex-col gap-2'>
+      <textarea
+        ref={boxRef}
         rows={2}
-        showPasteButton={false}
         value={text}
-        onChange={v => setText(v.slice(0, MAX_LENGTH))}
+        onChange={e => setText(e.target.value.slice(0, MAX_LENGTH))}
         placeholder='Write a message'
         aria-label='Message'
+        className='w-full resize-none rounded-2xl bg-transparent px-[1.5625rem] py-5 text-[0.875rem] leading-[1.0625rem] text-fg outline outline-1 outline-offset-[-1px] outline-line transition-all placeholder:text-muted/70 focus:outline-brand/60'
       />
       <div className='flex items-center justify-between gap-3'>
         <span className='text-tag text-muted'>{note}</span>
-        <Button size='sm' colorScheme='brand' disabled={text.trim() === '' || send.isPending} onClick={submit}>
-          {send.isPending ? 'Sending…' : 'Send'}
-        </Button>
+        <div className='flex shrink-0 items-center gap-2'>
+          <EmojiPicker onPick={insert} />
+          <Button size='sm' colorScheme='brand' disabled={text.trim() === '' || send.isPending} onClick={submit}>
+            {send.isPending ? 'Sending…' : 'Send'}
+          </Button>
+        </div>
       </div>
     </div>
   )
